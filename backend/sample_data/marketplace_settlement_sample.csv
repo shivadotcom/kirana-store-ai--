@@ -1,0 +1,3 @@
+Settlement_ID,Invoice_No,Channel,Settlement_Date,Gross_Amount,Fee_Deductions,Net_Disbursed,Currency,Bank_Ref
+MS-AMZ-2024-8841,INV-2024-089,Amazon Global Selling (US),2024-03-24,14500.00,150.00,14350.00,USD,IRM/HDFC/2024/0912
+MS-WAL-2024-3012,INV-2024-102,Walmart Marketplace US,2024-04-01,22000.00,880.00,21120.00,USD,IRM/HDFC/2024/0978

@@ -1,0 +1,691 @@
+import React, { useState, useMemo, useEffect } from "react";
+import Header from "./components/Header";
+import Sidebar from "./components/Sidebar";
+import DashboardView from "./components/DashboardView";
+import InventoryView from "./components/InventoryView";
+import SalesView from "./components/SalesView";
+import PredictorView from "./components/PredictorView";
+import RestockView from "./components/RestockView";
+import SuppliersView from "./components/SuppliersView";
+import InsightsView from "./components/InsightsView";
+import SettingsView from "./components/SettingsView";
+
+// Modals
+import ProductModal from "./components/ProductModal";
+import LogSaleModal from "./components/LogSaleModal";
+import CsvImportModal from "./components/CsvImportModal";
+import WhatsAppSlipModal from "./components/WhatsAppSlipModal";
+import FormulaModal from "./components/FormulaModal";
+import ClearanceRadarModal from "./components/ClearanceRadarModal";
+import FefoBatchModal from "./components/FefoBatchModal";
+import RewardsModal from "./components/RewardsModal";
+import { deductStockFefo, addBatchFefo } from "./utils/fefoHelper";
+import {
+  loadGamification,
+  saveGamification,
+  processDailyLogin,
+  processSaleRecorded,
+  awardAchievement,
+} from "./utils/gamification";
+
+// Utilities & Data
+import {
+  loadStoreProfile,
+  saveStoreProfile,
+  loadProducts,
+  saveProducts,
+  loadSales,
+  saveSales,
+  loadOrders,
+  saveOrders,
+  loadSuppliers,
+  saveSuppliers,
+  resetToSampleData,
+  clearAllData,
+} from "./utils/storage";
+
+import {
+  predictAllProducts,
+  calculateDashboardSummary,
+} from "./utils/calculator";
+
+import { generateSmartInsights } from "./utils/insights";
+import { getStoredLanguage, saveStoredLanguage, getTranslation } from "./utils/i18n";
+
+import { CheckCircle2, AlertCircle, Info, Sparkles } from "lucide-react";
+
+export default function App() {
+  // Navigation & Preferences
+  const [activeTab, setActiveTab] = useState("dashboard");
+  const [currentLanguage, setCurrentLanguage] = useState(() => getStoredLanguage());
+  const hinglishMode = currentLanguage === "hi" || currentLanguage === "hinglish";
+
+  // Translation helper function
+  const t = (key) => getTranslation(key, currentLanguage);
+
+  const handleSelectLanguage = (langCode) => {
+    setCurrentLanguage(langCode);
+    saveStoredLanguage(langCode);
+    showToast(`App language switched to ${langCode.toUpperCase()}`);
+  };
+
+  // Core Data State (Loaded from LocalStorage)
+  const [profile, setProfile] = useState(() => loadStoreProfile());
+  const [products, setProducts] = useState(() => loadProducts());
+  const [sales, setSales] = useState(() => loadSales(loadProducts()));
+  const [orders, setOrders] = useState(() => loadOrders());
+  const [suppliers, setSuppliers] = useState(() => loadSuppliers());
+  const [targetDays, setTargetDays] = useState(profile?.targetStockDays || 14);
+
+  // Toast Notifications
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = "success") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  // Modals state
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+
+  const [isLogSaleModalOpen, setIsLogSaleModalOpen] = useState(false);
+  const [preselectedSaleProductId, setPreselectedSaleProductId] = useState(null);
+
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [whatsAppItems, setWhatsAppItems] = useState([]);
+  const [whatsAppCustomQuantities, setWhatsAppCustomQuantities] = useState({});
+
+  const [isFormulaModalOpen, setIsFormulaModalOpen] = useState(false);
+  const [inspectingPrediction, setInspectingPrediction] = useState(null);
+
+  const [isClearanceModalOpen, setIsClearanceModalOpen] = useState(false);
+  const [isFefoModalOpen, setIsFefoModalOpen] = useState(false);
+  const [fefoProduct, setFefoProduct] = useState(null);
+
+  // Gamification & Rewards State
+  const [gamification, setGamification] = useState(() => loadGamification());
+  const [isRewardsModalOpen, setIsRewardsModalOpen] = useState(false);
+
+  // Process daily login reward & consecutive streak check on app load
+  useEffect(() => {
+    const { updatedState, events } = processDailyLogin(gamification);
+    if (events && events.length > 0) {
+      setGamification(updatedState);
+      events.forEach((ev) => {
+        showToast(`🎉 ${ev.title} (+${ev.xp} XP)`, "success");
+      });
+    }
+  }, []);
+
+  // 1. AI Predictions (Deterministic mathematical calculations)
+  const predictions = useMemo(() => {
+    return predictAllProducts(products, sales, targetDays, orders);
+  }, [products, sales, targetDays, orders]);
+
+  // 2. Dashboard Aggregate Metrics
+  const summary = useMemo(() => {
+    return calculateDashboardSummary(predictions, sales);
+  }, [predictions, sales]);
+
+  // 3. Smart Natural Language Insights
+  const insights = useMemo(() => {
+    return generateSmartInsights(predictions, sales, profile);
+  }, [predictions, sales, profile]);
+
+  // --- Handlers ---
+
+  // Add / Edit Product
+  const handleSaveProduct = (productData) => {
+    let updated;
+    if (editingProduct) {
+      updated = products.map((p) =>
+        p.id === editingProduct.id ? { ...p, ...productData } : p
+      );
+      showToast(`Updated "${productData.name}" successfully!`);
+    } else {
+      const newProduct = {
+        ...productData,
+        id: `prod-${Date.now()}`,
+        lastRestockedDate: new Date().toISOString().split("T")[0],
+        status: "active",
+      };
+      updated = [newProduct, ...products];
+      showToast(`Added "${productData.name}" to inventory!`);
+    }
+    setProducts(updated);
+    saveProducts(updated);
+    setEditingProduct(null);
+  };
+
+  // Delete Product
+  const handleDeleteProduct = (productId, productName) => {
+    if (window.confirm(`Are you sure you want to remove "${productName}" from inventory?`)) {
+      const updated = products.filter((p) => p.id !== productId);
+      setProducts(updated);
+      saveProducts(updated);
+      showToast(`Removed "${productName}" from inventory.`, "info");
+    }
+  };
+
+  // Quick Inline Stock Adjustment (+1 / -1)
+  const handleQuickAdjustStock = (productId, delta) => {
+    const updated = products.map((p) => {
+      if (p.id === productId) {
+        const newStock = Math.max(0, p.currentStock + delta);
+        return { ...p, currentStock: newStock };
+      }
+      return p;
+    });
+    setProducts(updated);
+    saveProducts(updated);
+  };
+
+  // Apply Clearance Promotional Discount Price
+  const handleApplyClearanceDiscount = (productId, discountPrice) => {
+    const prod = products.find((p) => p.id === productId);
+    const updated = products.map((p) => {
+      if (p.id === productId) {
+        return {
+          ...p,
+          sellingPrice: discountPrice,
+          clearanceDiscountPrice: discountPrice,
+        };
+      }
+      return p;
+    });
+    setProducts(updated);
+    saveProducts(updated);
+    showToast(`Reduced price of "${prod?.name || 'Item'}" to ₹${discountPrice} for quick clearance!`);
+
+    // Gamification achievement: Zero Waste Hero
+    const ach = awardAchievement(gamification, "clearance_saver");
+    if (ach.awarded) {
+      setGamification(ach.updatedState);
+      setTimeout(() => {
+        showToast(`🏆 Achievement Unlocked: Zero Waste Hero! (+${ach.event.xp} XP)`, "success");
+      }, 500);
+    }
+  };
+
+  // Log Customer Sale (decrements product stock using FEFO & records transaction)
+  const handleRecordSale = (saleData) => {
+    const newSale = {
+      ...saleData,
+      id: `sale-${Date.now()}`,
+    };
+    const updatedSales = [newSale, ...sales];
+    setSales(updatedSales);
+    saveSales(updatedSales);
+
+    // Auto decrement currentStock via FEFO (First Expired, First Out)
+    let fefoDeductionLog = [];
+    const updatedProducts = products.map((p) => {
+      if (p.id === saleData.productId) {
+        const fefoRes = deductStockFefo(p, saleData.quantity);
+        fefoDeductionLog = fefoRes.deductionLog;
+        return fefoRes.updatedProduct;
+      }
+      return p;
+    });
+    setProducts(updatedProducts);
+    saveProducts(updatedProducts);
+
+    // Gamification: Award XP per sale, evaluate daily milestones (5, 10, 20, 50) & revenue growth
+    const todayStr = new Date().toISOString().split("T")[0];
+    const yest = new Date();
+    yest.setDate(yest.getDate() - 1);
+    const yesterdayStr = yest.toISOString().split("T")[0];
+
+    const todaySales = updatedSales.filter((s) => s.date === todayStr);
+    const yestSales = updatedSales.filter((s) => s.date === yesterdayStr);
+    const todayRev = todaySales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
+    const yestRev = yestSales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
+
+    const { updatedState: gameUpdated, events: gameEvents } = processSaleRecorded(gamification, {
+      todayTotalCount: todaySales.length,
+      todayRevenue: todayRev,
+      yesterdayRevenue: yestRev,
+    });
+    setGamification(gameUpdated);
+
+    if (fefoDeductionLog.length > 0) {
+      const details = fefoDeductionLog
+        .map((b) => `${b.deductedQty} from ${b.batchNo} (Exp: ${b.expiryDate || "N/A"})`)
+        .join(", ");
+      showToast(`FEFO Picked: Sold ${saleData.quantity} units (${details})`);
+    } else {
+      showToast(`Logged sale: ${saleData.quantity} units of "${saleData.productName}"`);
+    }
+
+    if (gameEvents && gameEvents.length > 0) {
+      gameEvents.forEach((ev, idx) => {
+        setTimeout(() => {
+          showToast(`⚡ ${ev.title}`, "success");
+        }, 500 * (idx + 1));
+      });
+    }
+  };
+
+  // Update product batches from FEFO Batch Manager
+  const handleUpdateProductBatches = (updatedProduct) => {
+    const updated = products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p));
+    setProducts(updated);
+    saveProducts(updated);
+    setFefoProduct(updatedProduct);
+    showToast(`Updated FEFO batches for "${updatedProduct.name}"!`);
+  };
+
+  // Import Sales CSV
+  const handleImportSalesCsv = (validRows) => {
+    const newSales = validRows.map((r, i) => ({
+      id: `csv-${Date.now()}-${i}`,
+      date: r.date,
+      productId: r.productId,
+      productName: r.productName,
+      quantity: r.quantity,
+      sellingPrice: r.sellingPrice,
+      totalAmount: r.totalAmount,
+      paymentMode: r.paymentMode,
+      importedCsv: true,
+    }));
+
+    const updatedSales = [...newSales, ...sales];
+    setSales(updatedSales);
+    saveSales(updatedSales);
+    showToast(`Successfully imported ${validRows.length} sales records!`);
+  };
+
+  // Delete Sale
+  const handleDeleteSale = (saleId) => {
+    const updated = sales.filter((s) => s.id !== saleId);
+    setSales(updated);
+    saveSales(updated);
+    showToast("Sales entry deleted.", "info");
+  };
+
+  // Mark Product as Ordered (in-transit)
+  const handleMarkAsOrdered = (productId, quantity) => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return;
+
+    const deliveryDays = prod.deliveryDays || 2;
+    const expected = new Date();
+    expected.setDate(expected.getDate() + deliveryDays);
+
+    const newOrder = {
+      id: `ord-${Date.now()}`,
+      productId: prod.id,
+      productName: prod.name,
+      supplierName: prod.supplierName || "Distributor",
+      orderDate: new Date().toISOString().split("T")[0],
+      expectedDelivery: expected.toISOString().split("T")[0],
+      quantity: quantity || 20,
+      cost: (quantity || 20) * prod.purchasePrice,
+      status: "ordered",
+    };
+
+    const updatedOrders = [newOrder, ...orders.filter((o) => o.productId !== productId)];
+    setOrders(updatedOrders);
+    saveOrders(updatedOrders);
+    showToast(`Marked ${quantity} ${prod.unit} of "${prod.name}" as Ordered!`);
+  };
+
+  // Mark Product as Restocked (received from distributor - inserts new batch into FEFO order)
+  const handleMarkAsRestocked = (productId, quantity, newBatchInfo = {}) => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return;
+
+    const newBatch = {
+      quantity: Number(quantity),
+      batchNo: newBatchInfo.batchNo || `LOT-${Math.floor(1000 + Math.random() * 9000)}`,
+      expiryDate: newBatchInfo.expiryDate || prod.expiryDate || "",
+      purchasePrice: prod.purchasePrice,
+      receivedDate: new Date().toISOString().split("T")[0],
+    };
+
+    const updatedProducts = products.map((p) => {
+      if (p.id === productId) {
+        return addBatchFefo(p, newBatch);
+      }
+      return p;
+    });
+    setProducts(updatedProducts);
+    saveProducts(updatedProducts);
+
+    // Remove pending order if any
+    const updatedOrders = orders.filter((o) => o.productId !== productId);
+    setOrders(updatedOrders);
+    saveOrders(updatedOrders);
+
+    showToast(`FEFO Restocked: +${quantity} ${prod.unit} added to "${prod.name}" (Batch ${newBatch.batchNo})`);
+  };
+
+  // Save Store Profile
+  const handleSaveProfile = (newProfile) => {
+    setProfile(newProfile);
+    saveStoreProfile(newProfile);
+    if (newProfile.targetStockDays) {
+      setTargetDays(newProfile.targetStockDays);
+    }
+    showToast("Store profile updated successfully!");
+  };
+
+  // Add Custom Local Supplier
+  const handleAddSupplier = (newSup) => {
+    const updated = [newSup, ...suppliers];
+    setSuppliers(updated);
+    saveSuppliers(updated);
+    showToast(`Added distributor "${newSup.name}"!`);
+  };
+
+  // Delete Custom Supplier
+  const handleDeleteSupplier = (supId) => {
+    const updated = suppliers.filter((s) => s.id !== supId);
+    setSuppliers(updated);
+    saveSuppliers(updated);
+    showToast("Supplier removed.", "info");
+  };
+
+  // Reset to Realistic Sample Dataset
+  const handleResetSampleData = () => {
+    if (window.confirm("Reset all data back to the realistic sample kirana store dataset?")) {
+      const reset = resetToSampleData();
+      if (reset) {
+        setProducts(reset.products);
+        setSales(reset.sales);
+        setOrders(reset.orders);
+        setProfile(reset.profile);
+        setSuppliers(reset.suppliers);
+        setTargetDays(reset.profile.targetStockDays);
+        showToast("Restored 15 Kirana products and 30-day realistic sales!");
+      }
+    }
+  };
+
+  // Clear All Data
+  const handleClearAllData = () => {
+    if (window.confirm("Are you sure you want to clear all data? This will empty all products and sales.")) {
+      clearAllData();
+      setProducts([]);
+      setSales([]);
+      setOrders([]);
+      showToast("Cleared all local store data.", "info");
+    }
+  };
+
+  // Open WhatsApp Slip Modal
+  const handleOpenWhatsAppModal = (items, customQuantities) => {
+    setWhatsAppItems(items);
+    setWhatsAppCustomQuantities(customQuantities || {});
+    setIsWhatsAppModalOpen(true);
+  };
+
+  // Open Formula Inspector
+  const handleInspectFormula = (prediction) => {
+    setInspectingPrediction(prediction);
+    setIsFormulaModalOpen(true);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex font-sans text-slate-900">
+      {/* 1. Left Sidebar (Fixed / Full Height) */}
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        restockCount={summary.productsNeedingRestock}
+        deliveryRiskCount={summary.productsAtDeliveryRiskCount}
+        targetDays={targetDays}
+        currentLanguage={currentLanguage}
+        t={t}
+        onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+      />
+
+      {/* 2. Main Right Content Area (Header + Active View) */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden">
+        {/* Top Header */}
+        <Header
+          profile={profile}
+          criticalCount={summary.productsRunningLow}
+          clearanceCount={summary.clearanceUrgentItems?.length || 0}
+          onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
+          onOpenLogSale={() => {
+            setPreselectedSaleProductId(null);
+            setIsLogSaleModalOpen(true);
+          }}
+          onOpenAddProduct={() => {
+            setEditingProduct(null);
+            setIsProductModalOpen(true);
+          }}
+          currentLanguage={currentLanguage}
+          onSelectLanguage={handleSelectLanguage}
+          t={t}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          gamification={gamification}
+          onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+        />
+
+        {/* Dynamic Main Workspace View */}
+        <main className="flex-1 p-4 sm:p-5 lg:p-6 min-w-0">
+          {activeTab === "dashboard" && (
+            <DashboardView
+              summary={summary}
+              predictions={predictions}
+              sales={sales}
+              insights={insights}
+              setActiveTab={setActiveTab}
+              onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
+              onOpenLogSale={() => {
+                setPreselectedSaleProductId(null);
+                setIsLogSaleModalOpen(true);
+              }}
+              onOpenAddProduct={() => {
+                setEditingProduct(null);
+                setIsProductModalOpen(true);
+              }}
+              onMarkAsOrdered={handleMarkAsOrdered}
+              hinglishMode={hinglishMode}
+              t={t}
+            />
+          )}
+
+          {activeTab === "inventory" && (
+            <InventoryView
+              products={products}
+              predictions={predictions}
+              onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
+              onOpenFefoModal={(prod) => {
+                setFefoProduct(prod);
+                setIsFefoModalOpen(true);
+              }}
+              onOpenAddProduct={() => {
+                setEditingProduct(null);
+                setIsProductModalOpen(true);
+              }}
+              onOpenEditProduct={(prod) => {
+                setEditingProduct(prod);
+                setIsProductModalOpen(true);
+              }}
+              onDeleteProduct={handleDeleteProduct}
+              onQuickAdjustStock={handleQuickAdjustStock}
+              onOpenLogSale={(prodId) => {
+                setPreselectedSaleProductId(prodId);
+                setIsLogSaleModalOpen(true);
+              }}
+              hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "sales" && (
+            <SalesView
+              sales={sales}
+              products={products}
+              predictions={predictions}
+              onOpenLogSale={() => {
+                setPreselectedSaleProductId(null);
+                setIsLogSaleModalOpen(true);
+              }}
+              onOpenCsvModal={() => setIsCsvModalOpen(true)}
+              onDeleteSale={handleDeleteSale}
+              hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "predictor" && (
+            <PredictorView
+              predictions={predictions}
+              targetDays={targetDays}
+              setTargetDays={setTargetDays}
+              onInspectFormula={handleInspectFormula}
+              hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "restock" && (
+            <RestockView
+              predictions={predictions}
+              orders={orders}
+              suppliers={suppliers}
+              profile={profile}
+              onNavigateToSuppliers={() => setActiveTab("suppliers")}
+              onMarkAsOrdered={handleMarkAsOrdered}
+              onMarkAsRestocked={handleMarkAsRestocked}
+              onOpenWhatsAppModal={handleOpenWhatsAppModal}
+              hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "suppliers" && (
+            <SuppliersView
+              suppliers={suppliers}
+              onAddSupplier={handleAddSupplier}
+              onDeleteSupplier={handleDeleteSupplier}
+              profile={profile}
+              predictions={predictions}
+              onOpenWhatsAppModal={handleOpenWhatsAppModal}
+              hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "insights" && (
+            <InsightsView
+              insights={insights}
+              predictions={predictions}
+              setActiveTab={setActiveTab}
+              hinglishMode={hinglishMode}
+              setHinglishMode={setHinglishMode}
+            />
+          )}
+
+          {activeTab === "settings" && (
+            <SettingsView
+              profile={profile}
+              onSaveProfile={handleSaveProfile}
+              onResetSampleData={handleResetSampleData}
+              onClearAllData={handleClearAllData}
+              productsCount={products.length}
+              salesCount={sales.length}
+              currentLanguage={currentLanguage}
+              onSelectLanguage={handleSelectLanguage}
+              t={t}
+              hinglishMode={hinglishMode}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* 3. Toast Notification Pill */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200">
+          {toast.type === "success" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+          {toast.type === "info" && <Info className="w-4 h-4 text-blue-400" />}
+          {toast.type === "error" && <AlertCircle className="w-4 h-4 text-rose-400" />}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* 4. Modals */}
+      <ProductModal
+        isOpen={isProductModalOpen}
+        onClose={() => {
+          setIsProductModalOpen(false);
+          setEditingProduct(null);
+        }}
+        onSave={handleSaveProduct}
+        editingProduct={editingProduct}
+        suppliers={suppliers}
+      />
+
+      <LogSaleModal
+        isOpen={isLogSaleModalOpen}
+        onClose={() => {
+          setIsLogSaleModalOpen(false);
+          setPreselectedSaleProductId(null);
+        }}
+        products={products}
+        onRecordSale={handleRecordSale}
+        preselectedProductId={preselectedSaleProductId}
+      />
+
+      <CsvImportModal
+        isOpen={isCsvModalOpen}
+        onClose={() => setIsCsvModalOpen(false)}
+        products={products}
+        onImportConfirm={handleImportSalesCsv}
+      />
+
+      <WhatsAppSlipModal
+        isOpen={isWhatsAppModalOpen}
+        onClose={() => setIsWhatsAppModalOpen(false)}
+        items={whatsAppItems}
+        customQuantities={whatsAppCustomQuantities}
+        profile={profile}
+      />
+
+      <FormulaModal
+        isOpen={isFormulaModalOpen}
+        onClose={() => {
+          setIsFormulaModalOpen(false);
+          setInspectingPrediction(null);
+        }}
+        productPrediction={inspectingPrediction}
+        targetDays={targetDays}
+      />
+
+      <ClearanceRadarModal
+        isOpen={isClearanceModalOpen}
+        onClose={() => setIsClearanceModalOpen(false)}
+        clearanceItems={summary.fastExpirableItems || []}
+        profile={profile}
+        onOpenLogSale={(prodId) => {
+          setPreselectedSaleProductId(prodId);
+          setIsLogSaleModalOpen(true);
+        }}
+        onApplyClearanceDiscount={handleApplyClearanceDiscount}
+      />
+
+      <FefoBatchModal
+        isOpen={isFefoModalOpen}
+        onClose={() => {
+          setIsFefoModalOpen(false);
+          setFefoProduct(null);
+        }}
+        product={fefoProduct}
+        onUpdateProductBatches={handleUpdateProductBatches}
+      />
+
+      {/* Gamification XP & Rewards System Modal */}
+      <RewardsModal
+        isOpen={isRewardsModalOpen}
+        onClose={() => setIsRewardsModalOpen(false)}
+        gamification={gamification}
+        todaySalesCount={summary.todaySalesCount || 0}
+        todayRevenue={summary.todayRevenue || 0}
+        yesterdayRevenue={summary.yesterdayRevenue || 0}
+      />
+    </div>
+  );
+}
