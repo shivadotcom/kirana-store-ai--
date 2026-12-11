@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Flame,
   Trophy,
+  LogOut,
 } from "lucide-react";
 import { getLevelInfo } from "../utils/gamification";
 
@@ -23,6 +24,8 @@ export default function Header({
   setActiveTab,
   gamification = { xp: 340, streak: 5 },
   onOpenRewardsModal,
+  userEmail = "",
+  onLogout,
 }) {
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const storeMenuRef = useRef(null);
@@ -78,7 +81,10 @@ export default function Header({
                 <div className="absolute left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95">
                   <div className="p-2 border-b border-slate-100">
                     <div className="text-xs font-bold text-slate-900">{profile.storeName}</div>
-                    <div className="text-[11px] text-slate-500">{profile.ownerName || "Store Owner"} • {profile.city || "New Delhi"}</div>
+                    <div className="text-[11px] text-slate-500">{profile.ownerName || "Store Owner"}</div>
+                    {userEmail && (
+                      <div className="text-[10px] text-emerald-700 font-medium truncate mt-0.5">{userEmail}</div>
+                    )}
                   </div>
                   <button
                     onClick={() => {
@@ -89,6 +95,18 @@ export default function Header({
                   >
                     Store Profile & Settings →
                   </button>
+                  {onLogout && (
+                    <button
+                      onClick={() => {
+                        setStoreMenuOpen(false);
+                        onLogout();
+                      }}
+                      className="w-full text-left px-2 py-2 mt-0.5 text-xs text-rose-600 font-semibold hover:bg-rose-50 rounded-lg cursor-pointer flex items-center gap-1.5"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out (Switch Store)</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

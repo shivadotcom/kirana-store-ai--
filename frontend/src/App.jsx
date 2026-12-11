@@ -52,9 +52,32 @@ import {
 import { generateSmartInsights } from "./utils/insights";
 import { getStoredLanguage, saveStoredLanguage, getTranslation } from "./utils/i18n";
 
-import { CheckCircle2, AlertCircle, Info, Sparkles } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, Sparkles, Store } from "lucide-react";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { auth } from "./firebase";
+import AuthView from "./components/AuthView";
+import {
+  loadStoreDataFromCloud,
+  syncStoreProfile,
+  syncGamificationCloud,
+  syncProduct,
+  deleteProductCloud,
+  syncSale,
+  deleteSaleCloud,
+  syncOrder,
+  syncSupplier,
+  deleteSupplierCloud,
+  syncBatchSales,
+  clearAllCloudCollections,
+  seedSampleStoreCloud,
+} from "./utils/firestoreSync";
 
 export default function App() {
+  // Firebase Auth & Cloud Store State
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [cloudLoading, setCloudLoading] = useState(false);
+
   // Navigation & Preferences
   const [activeTab, setActiveTab] = useState("dashboard");
   const [currentLanguage, setCurrentLanguage] = useState(() => getStoredLanguage());
@@ -109,16 +132,50 @@ export default function App() {
   const [gamification, setGamification] = useState(() => loadGamification());
   const [isRewardsModalOpen, setIsRewardsModalOpen] = useState(false);
 
-  // Process daily login reward & consecutive streak check on app load
+  // Listen to Firebase Auth state and load per-shopkeeper isolated Firestore data
   useEffect(() => {
-    const { updatedState, events } = processDailyLogin(gamification);
-    if (events && events.length > 0) {
-      setGamification(updatedState);
-      events.forEach((ev) => {
-        showToast(`🎉 ${ev.title} (+${ev.xp} XP)`, "success");
-      });
-    }
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthLoading(false);
+
+      if (firebaseUser) {
+        setCloudLoading(true);
+        try {
+          const cloudData = await loadStoreDataFromCloud(firebaseUser);
+          setProfile(cloudData.profile);
+          setProducts(cloudData.products);
+          setSales(cloudData.sales);
+          setOrders(cloudData.orders);
+          setSuppliers(cloudData.suppliers);
+          setTargetDays(cloudData.profile?.targetStockDays || 14);
+
+          const { updatedState, events } = processDailyLogin(cloudData.gamification);
+          setGamification(updatedState);
+          if (events && events.length > 0) {
+            syncGamificationCloud(firebaseUser.uid, updatedState).catch(console.error);
+            events.forEach((ev) => {
+              showToast(`🎉 ${ev.title} (+${ev.xp} XP)`, "success");
+            });
+          }
+        } catch (err) {
+          console.error("Failed to load store data from Firestore:", err);
+          showToast("Could not sync with cloud. Check Firestore rules.", "error");
+        } finally {
+          setCloudLoading(false);
+        }
+      }
+    });
+    return () => unsubscribe();
   }, []);
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setActiveTab("dashboard");
+    } catch (err) {
+      console.error("Logout failed:", err);
+    }
+  };
 
   // 1. AI Predictions (Deterministic mathematical calculations)
   const predictions = useMemo(() => {
@@ -140,23 +197,26 @@ export default function App() {
   // Add / Edit Product
   const handleSaveProduct = (productData) => {
     let updated;
+    let savedProd;
     if (editingProduct) {
+      savedProd = { ...editingProduct, ...productData };
       updated = products.map((p) =>
-        p.id === editingProduct.id ? { ...p, ...productData } : p
+        p.id === editingProduct.id ? savedProd : p
       );
       showToast(`Updated "${productData.name}" successfully!`);
     } else {
-      const newProduct = {
+      savedProd = {
         ...productData,
         id: `prod-${Date.now()}`,
         lastRestockedDate: new Date().toISOString().split("T")[0],
         status: "active",
       };
-      updated = [newProduct, ...products];
+      updated = [savedProd, ...products];
       showToast(`Added "${productData.name}" to inventory!`);
     }
     setProducts(updated);
     saveProducts(updated);
+    if (user) syncProduct(user.uid, savedProd).catch(console.error);
     setEditingProduct(null);
   };
 
@@ -166,44 +226,52 @@ export default function App() {
       const updated = products.filter((p) => p.id !== productId);
       setProducts(updated);
       saveProducts(updated);
+      if (user) deleteProductCloud(user.uid, productId).catch(console.error);
       showToast(`Removed "${productName}" from inventory.`, "info");
     }
   };
 
   // Quick Inline Stock Adjustment (+1 / -1)
   const handleQuickAdjustStock = (productId, delta) => {
+    let adjustedProd = null;
     const updated = products.map((p) => {
       if (p.id === productId) {
         const newStock = Math.max(0, p.currentStock + delta);
-        return { ...p, currentStock: newStock };
+        adjustedProd = { ...p, currentStock: newStock };
+        return adjustedProd;
       }
       return p;
     });
     setProducts(updated);
     saveProducts(updated);
+    if (user && adjustedProd) syncProduct(user.uid, adjustedProd).catch(console.error);
   };
 
   // Apply Clearance Promotional Discount Price
   const handleApplyClearanceDiscount = (productId, discountPrice) => {
     const prod = products.find((p) => p.id === productId);
+    let updatedProd = null;
     const updated = products.map((p) => {
       if (p.id === productId) {
-        return {
+        updatedProd = {
           ...p,
           sellingPrice: discountPrice,
           clearanceDiscountPrice: discountPrice,
         };
+        return updatedProd;
       }
       return p;
     });
     setProducts(updated);
     saveProducts(updated);
+    if (user && updatedProd) syncProduct(user.uid, updatedProd).catch(console.error);
     showToast(`Reduced price of "${prod?.name || 'Item'}" to ₹${discountPrice} for quick clearance!`);
 
     // Gamification achievement: Zero Waste Hero
     const ach = awardAchievement(gamification, "clearance_saver");
     if (ach.awarded) {
       setGamification(ach.updatedState);
+      if (user) syncGamificationCloud(user.uid, ach.updatedState).catch(console.error);
       setTimeout(() => {
         showToast(`🏆 Achievement Unlocked: Zero Waste Hero! (+${ach.event.xp} XP)`, "success");
       }, 500);
@@ -232,6 +300,11 @@ export default function App() {
     });
     setProducts(updatedProducts);
     saveProducts(updatedProducts);
+    if (user) {
+      syncSale(user.uid, newSale).catch(console.error);
+      const changedProd = updatedProducts.find((p) => p.id === saleData.productId);
+      if (changedProd) syncProduct(user.uid, changedProd).catch(console.error);
+    }
 
     // Gamification: Award XP per sale, evaluate daily milestones (5, 10, 20, 50) & revenue growth
     const todayStr = new Date().toISOString().split("T")[0];
@@ -250,6 +323,7 @@ export default function App() {
       yesterdayRevenue: yestRev,
     });
     setGamification(gameUpdated);
+    if (user) syncGamificationCloud(user.uid, gameUpdated).catch(console.error);
 
     if (fefoDeductionLog.length > 0) {
       const details = fefoDeductionLog
@@ -274,6 +348,7 @@ export default function App() {
     const updated = products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p));
     setProducts(updated);
     saveProducts(updated);
+    if (user) syncProduct(user.uid, updatedProduct).catch(console.error);
     setFefoProduct(updatedProduct);
     showToast(`Updated FEFO batches for "${updatedProduct.name}"!`);
   };
@@ -295,6 +370,7 @@ export default function App() {
     const updatedSales = [...newSales, ...sales];
     setSales(updatedSales);
     saveSales(updatedSales);
+    if (user) syncBatchSales(user.uid, newSales).catch(console.error);
     showToast(`Successfully imported ${validRows.length} sales records!`);
   };
 
@@ -303,6 +379,7 @@ export default function App() {
     const updated = sales.filter((s) => s.id !== saleId);
     setSales(updated);
     saveSales(updated);
+    if (user) deleteSaleCloud(user.uid, saleId).catch(console.error);
     showToast("Sales entry deleted.", "info");
   };
 
@@ -330,6 +407,7 @@ export default function App() {
     const updatedOrders = [newOrder, ...orders.filter((o) => o.productId !== productId)];
     setOrders(updatedOrders);
     saveOrders(updatedOrders);
+    if (user) syncOrder(user.uid, newOrder).catch(console.error);
     showToast(`Marked ${quantity} ${prod.unit} of "${prod.name}" as Ordered!`);
   };
 
@@ -346,9 +424,11 @@ export default function App() {
       receivedDate: new Date().toISOString().split("T")[0],
     };
 
+    let updatedProd = null;
     const updatedProducts = products.map((p) => {
       if (p.id === productId) {
-        return addBatchFefo(p, newBatch);
+        updatedProd = addBatchFefo(p, newBatch);
+        return updatedProd;
       }
       return p;
     });
@@ -359,6 +439,9 @@ export default function App() {
     const updatedOrders = orders.filter((o) => o.productId !== productId);
     setOrders(updatedOrders);
     saveOrders(updatedOrders);
+    if (user && updatedProd) {
+      syncProduct(user.uid, updatedProd).catch(console.error);
+    }
 
     showToast(`FEFO Restocked: +${quantity} ${prod.unit} added to "${prod.name}" (Batch ${newBatch.batchNo})`);
   };
@@ -367,6 +450,7 @@ export default function App() {
   const handleSaveProfile = (newProfile) => {
     setProfile(newProfile);
     saveStoreProfile(newProfile);
+    if (user) syncStoreProfile(user.uid, newProfile).catch(console.error);
     if (newProfile.targetStockDays) {
       setTargetDays(newProfile.targetStockDays);
     }
@@ -378,6 +462,7 @@ export default function App() {
     const updated = [newSup, ...suppliers];
     setSuppliers(updated);
     saveSuppliers(updated);
+    if (user) syncSupplier(user.uid, newSup).catch(console.error);
     showToast(`Added distributor "${newSup.name}"!`);
   };
 
@@ -386,6 +471,7 @@ export default function App() {
     const updated = suppliers.filter((s) => s.id !== supId);
     setSuppliers(updated);
     saveSuppliers(updated);
+    if (user) deleteSupplierCloud(user.uid, supId).catch(console.error);
     showToast("Supplier removed.", "info");
   };
 
@@ -400,6 +486,7 @@ export default function App() {
         setProfile(reset.profile);
         setSuppliers(reset.suppliers);
         setTargetDays(reset.profile.targetStockDays);
+        if (user) seedSampleStoreCloud(user.uid, reset).catch(console.error);
         showToast("Restored 15 Kirana products and 30-day realistic sales!");
       }
     }
@@ -412,7 +499,9 @@ export default function App() {
       setProducts([]);
       setSales([]);
       setOrders([]);
-      showToast("Cleared all local store data.", "info");
+      setSuppliers([]);
+      if (user) clearAllCloudCollections(user.uid).catch(console.error);
+      showToast("Cleared all store data.", "info");
     }
   };
 
@@ -428,6 +517,24 @@ export default function App() {
     setInspectingPrediction(prediction);
     setIsFormulaModalOpen(true);
   };
+
+  if (authLoading || cloudLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 font-sans text-slate-800">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-md mb-3 animate-pulse">
+          <Store className="w-6 h-6" />
+        </div>
+        <div className="text-sm font-bold text-slate-900">
+          {authLoading ? "Checking store session..." : "Loading your store data..."}
+        </div>
+        <div className="text-xs text-slate-500 mt-1">Connecting securely to Firebase</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthView />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex font-sans text-slate-900">
@@ -466,6 +573,8 @@ export default function App() {
           setActiveTab={setActiveTab}
           gamification={gamification}
           onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+          userEmail={user?.email || ""}
+          onLogout={handleLogout}
         />
 
         {/* Dynamic Main Workspace View */}

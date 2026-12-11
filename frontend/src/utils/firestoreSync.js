@@ -1,0 +1,183 @@
+// Per-Shopkeeper (Multi-Tenant) Cloud Firestore Sync
+// Each authenticated user gets an isolated path: stores/{uid}/...
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  deleteDoc,
+  writeBatch,
+} from "firebase/firestore";
+import { db } from "../firebase";
+
+function getDefaultNewStoreProfile(user) {
+  const displayName = user?.displayName || "";
+  const emailPrefix = user?.email ? user.email.split("@")[0] : "My Kirana Store";
+  return {
+    storeName: displayName ? `${displayName}'s Kirana Store` : `${emailPrefix}'s Kirana Store`,
+    ownerName: displayName || emailPrefix,
+    phone: "",
+    address: "",
+    targetStockDays: 14,
+    currency: "₹",
+  };
+}
+
+function getFreshGamificationState() {
+  return {
+    xp: 50,
+    streak: 1,
+    maxStreak: 1,
+    lastLoginDate: "",
+    todayDate: "",
+    todaySalesCount: 0,
+    claimedStreakMilestones: [],
+    claimedDailySalesMilestones: [],
+    beatYesterdayClaimed: false,
+    claimedRevenueMilestones: [],
+    unlockedAchievements: {},
+    history: [
+      {
+        id: `init-${Date.now()}`,
+        title: "Store Account Created",
+        xp: 50,
+        timestamp: new Date().toISOString(),
+        icon: "Sparkles",
+      },
+    ],
+  };
+}
+
+// Load all store data for a specific shopkeeper (uid)
+export async function loadStoreDataFromCloud(user) {
+  const uid = user.uid;
+  const profileRef = doc(db, "stores", uid, "config", "profile");
+  const gameRef = doc(db, "stores", uid, "config", "gamification");
+
+  const [profileSnap, gameSnap, productsSnap, salesSnap, ordersSnap, suppliersSnap] =
+    await Promise.all([
+      getDoc(profileRef),
+      getDoc(gameRef),
+      getDocs(collection(db, "stores", uid, "products")),
+      getDocs(collection(db, "stores", uid, "sales")),
+      getDocs(collection(db, "stores", uid, "orders")),
+      getDocs(collection(db, "stores", uid, "suppliers")),
+    ]);
+
+  let profile;
+  if (profileSnap.exists()) {
+    profile = profileSnap.data();
+  } else {
+    profile = getDefaultNewStoreProfile(user);
+    await setDoc(profileRef, profile);
+  }
+
+  let gamification;
+  if (gameSnap.exists()) {
+    gamification = gameSnap.data();
+  } else {
+    gamification = getFreshGamificationState();
+    await setDoc(gameRef, gamification);
+  }
+
+  const products = productsSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  const sales = salesSnap.docs
+    .map((d) => ({ ...d.data(), id: d.id }))
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const orders = ordersSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  const suppliers = suppliersSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+
+  return { profile, products, sales, orders, suppliers, gamification };
+}
+
+export async function syncStoreProfile(uid, profile) {
+  if (!uid) return;
+  await setDoc(doc(db, "stores", uid, "config", "profile"), profile);
+}
+
+export async function syncGamificationCloud(uid, state) {
+  if (!uid) return;
+  await setDoc(doc(db, "stores", uid, "config", "gamification"), state);
+}
+
+export async function syncProduct(uid, product) {
+  if (!uid || !product?.id) return;
+  await setDoc(doc(db, "stores", uid, "products", product.id), product);
+}
+
+export async function deleteProductCloud(uid, productId) {
+  if (!uid || !productId) return;
+  await deleteDoc(doc(db, "stores", uid, "products", productId));
+}
+
+export async function syncSale(uid, sale) {
+  if (!uid || !sale?.id) return;
+  await setDoc(doc(db, "stores", uid, "sales", sale.id), sale);
+}
+
+export async function deleteSaleCloud(uid, saleId) {
+  if (!uid || !saleId) return;
+  await deleteDoc(doc(db, "stores", uid, "sales", saleId));
+}
+
+export async function syncOrder(uid, order) {
+  if (!uid || !order?.id) return;
+  await setDoc(doc(db, "stores", uid, "orders", order.id), order);
+}
+
+export async function syncSupplier(uid, supplier) {
+  if (!uid || !supplier?.id) return;
+  await setDoc(doc(db, "stores", uid, "suppliers", supplier.id), supplier);
+}
+
+export async function deleteSupplierCloud(uid, supplierId) {
+  if (!uid || !supplierId) return;
+  await deleteDoc(doc(db, "stores", uid, "suppliers", supplierId));
+}
+
+// Batch write helper (chunks of 400 to stay safely under Firestore's 500-op batch limit)
+async function batchWriteCollection(uid, colName, items) {
+  const chunkSize = 400;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const batch = writeBatch(db);
+    const chunk = items.slice(i, i + chunkSize);
+    chunk.forEach((item) => {
+      if (item?.id) {
+        batch.set(doc(db, "stores", uid, colName, item.id), item);
+      }
+    });
+    await batch.commit();
+  }
+}
+
+export async function syncBatchSales(uid, salesList) {
+  if (!uid || !salesList?.length) return;
+  await batchWriteCollection(uid, "sales", salesList);
+}
+
+export async function clearAllCloudCollections(uid) {
+  if (!uid) return;
+  const cols = ["products", "sales", "orders", "suppliers"];
+  for (const colName of cols) {
+    const snap = await getDocs(collection(db, "stores", uid, colName));
+    const docs = snap.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  }
+}
+
+export async function seedSampleStoreCloud(uid, { products, sales, orders, profile, suppliers }) {
+  if (!uid) return;
+  await clearAllCloudCollections(uid);
+  await Promise.all([
+    syncStoreProfile(uid, profile),
+    batchWriteCollection(uid, "products", products || []),
+    batchWriteCollection(uid, "sales", sales || []),
+    batchWriteCollection(uid, "orders", orders || []),
+    batchWriteCollection(uid, "suppliers", suppliers || []),
+  ]);
+}

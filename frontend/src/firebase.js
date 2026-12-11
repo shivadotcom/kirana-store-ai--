@@ -1,0 +1,20 @@
+// Firebase configuration and initialization for KiranaStock AI
+import { initializeApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAYRNxZgqXsLkXvtSDOYQrkm2BideP0B4E",
+  authDomain: "kirana-9c045.firebaseapp.com",
+  projectId: "kirana-9c045",
+  storageBucket: "kirana-9c045.firebasestorage.app",
+  messagingSenderId: "569137412393",
+  appId: "1:569137412393:web:7ec9ad458b60ce61759f38",
+  measurementId: "G-3NYV1897KK",
+};
+
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+export const db = getFirestore(app);
+export default app;
