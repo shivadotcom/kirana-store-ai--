@@ -11,6 +11,7 @@ import {
   Store,
   ChevronRight,
   TrendingDown,
+  Users,
 } from "lucide-react";
 
 export default function Sidebar({
@@ -62,6 +63,12 @@ export default function Sidebar({
       subLabel: "Compare • Buy",
       badge: "Real",
       icon: Truck,
+    },
+    {
+      id: "customers",
+      label: "Customers & CRM",
+      subLabel: "Hero VIPs • Khata",
+      icon: Users,
     },
     {
       id: "insights",

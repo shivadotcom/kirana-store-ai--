@@ -55,7 +55,7 @@ export async function loadStoreDataFromCloud(user) {
   const profileRef = doc(db, "stores", uid, "config", "profile");
   const gameRef = doc(db, "stores", uid, "config", "gamification");
 
-  const [profileSnap, gameSnap, productsSnap, salesSnap, ordersSnap, suppliersSnap] =
+  const [profileSnap, gameSnap, productsSnap, salesSnap, ordersSnap, suppliersSnap, customersSnap] =
     await Promise.all([
       getDoc(profileRef),
       getDoc(gameRef),
@@ -63,6 +63,7 @@ export async function loadStoreDataFromCloud(user) {
       getDocs(collection(db, "stores", uid, "sales")),
       getDocs(collection(db, "stores", uid, "orders")),
       getDocs(collection(db, "stores", uid, "suppliers")),
+      getDocs(collection(db, "stores", uid, "customers")),
     ]);
 
   let profile;
@@ -87,8 +88,9 @@ export async function loadStoreDataFromCloud(user) {
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const orders = ordersSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
   const suppliers = suppliersSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  const customers = customersSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
 
-  return { profile, products, sales, orders, suppliers, gamification };
+  return { profile, products, sales, orders, suppliers, customers, gamification };
 }
 
 export async function syncStoreProfile(uid, profile) {
@@ -136,6 +138,16 @@ export async function deleteSupplierCloud(uid, supplierId) {
   await deleteDoc(doc(db, "stores", uid, "suppliers", supplierId));
 }
 
+export async function syncCustomer(uid, customer) {
+  if (!uid || !customer?.id) return;
+  await setDoc(doc(db, "stores", uid, "customers", customer.id), customer);
+}
+
+export async function deleteCustomerCloud(uid, customerId) {
+  if (!uid || !customerId) return;
+  await deleteDoc(doc(db, "stores", uid, "customers", customerId));
+}
+
 // Batch write helper (chunks of 400 to stay safely under Firestore's 500-op batch limit)
 async function batchWriteCollection(uid, colName, items) {
   const chunkSize = 400;
@@ -158,7 +170,7 @@ export async function syncBatchSales(uid, salesList) {
 
 export async function clearAllCloudCollections(uid) {
   if (!uid) return;
-  const cols = ["products", "sales", "orders", "suppliers"];
+  const cols = ["products", "sales", "orders", "suppliers", "customers"];
   for (const colName of cols) {
     const snap = await getDocs(collection(db, "stores", uid, colName));
     const docs = snap.docs;

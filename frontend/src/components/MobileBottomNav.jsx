@@ -14,6 +14,7 @@ import {
   Trophy,
   Download,
   LogOut,
+  Users,
 } from "lucide-react";
 
 export default function MobileBottomNav({
@@ -33,6 +34,7 @@ export default function MobileBottomNav({
     { id: "sales", label: "Sales & CSV", desc: "Upload & track bills", icon: TrendingUp },
     { id: "predictor", label: "AI Predictor", desc: "Demand & runout dates", icon: BrainCircuit },
     { id: "suppliers", label: "Suppliers & Mandis", desc: "WhatsApp PO & contacts", icon: Truck },
+    { id: "customers", label: "Customers & CRM", desc: "Hero VIPs & Khata", icon: Users },
     { id: "insights", label: "Smart Insights", desc: "AI store tips", icon: Sparkles },
     { id: "settings", label: "Settings", desc: "Store profile & languages", icon: Settings },
   ];

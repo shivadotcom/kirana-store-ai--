@@ -40,6 +40,7 @@ import {
   saveOrders,
   loadSuppliers,
   saveSuppliers,
+  saveCustomers,
   resetToSampleData,
   clearAllData,
 } from "./utils/storage";
@@ -60,6 +61,7 @@ import AuthView from "./components/AuthView";
 import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
 import CustomerStorefrontView from "./components/CustomerStorefrontView";
+import CustomersView from "./components/CustomersView";
 import {
   loadStoreDataFromCloud,
   syncStoreProfile,
@@ -72,6 +74,8 @@ import {
   syncOrder,
   syncSupplier,
   deleteSupplierCloud,
+  syncCustomer,
+  deleteCustomerCloud,
   syncBatchSales,
   clearAllCloudCollections,
   seedSampleStoreCloud,
@@ -127,6 +131,7 @@ export default function App() {
   const [sales, setSales] = useState([]);
   const [orders, setOrders] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [targetDays, setTargetDays] = useState(14);
 
   // Toast Notifications
@@ -167,6 +172,7 @@ export default function App() {
     setSales([]);
     setOrders([]);
     setSuppliers([]);
+    setCustomers([]);
     setTargetDays(14);
     setGamification({ xp: 0, streak: 1, maxStreak: 1, unlockedAchievements: {}, history: [] });
     clearAllData();
@@ -177,6 +183,7 @@ export default function App() {
         "kiranastock_orders_v1",
         "kiranastock_profile_v1",
         "kiranastock_suppliers_v1",
+        "kiranastock_customers_v1",
         "kiranastock_gamification_v1",
       ].forEach((k) => localStorage.removeItem(k));
     } catch (_) {}
@@ -197,6 +204,7 @@ export default function App() {
           setSales(cloudData.sales);
           setOrders(cloudData.orders);
           setSuppliers(cloudData.suppliers);
+          setCustomers(cloudData.customers || []);
           setTargetDays(cloudData.profile?.targetStockDays || 14);
           syncPublicStorefront(firebaseUser.uid, cloudData.profile, cloudData.products).catch(console.error);
 
@@ -334,10 +342,58 @@ export default function App() {
     }
   };
 
-  // Log Customer Sale (decrements product stock using FEFO & records transaction)
+  // Log Customer Sale (decrements product stock using FEFO, updates Customer CRM & records transaction)
   const handleRecordSale = (saleData) => {
+    const { newCustomer, ...cleanSaleData } = saleData;
+    let resolvedCustomerId = cleanSaleData.customerId || "";
+    let resolvedCustomerName = cleanSaleData.customerName || "";
+
+    // Update or create CRM customer if linked
+    if (newCustomer && newCustomer.name) {
+      const createdCust = {
+        id: `cust-${Date.now()}`,
+        name: newCustomer.name,
+        phone: newCustomer.phone || "",
+        address: newCustomer.address || "",
+        rating: 5,
+        notes: "",
+        totalSpend: cleanSaleData.totalAmount || 0,
+        totalOrders: 1,
+        khataBalance: cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0,
+        lastVisit: cleanSaleData.date,
+      };
+      resolvedCustomerId = createdCust.id;
+      resolvedCustomerName = createdCust.name;
+      const updatedCusts = [createdCust, ...customers];
+      setCustomers(updatedCusts);
+      saveCustomers(updatedCusts);
+      if (user) syncCustomer(user.uid, createdCust).catch(console.error);
+    } else if (resolvedCustomerId) {
+      let updatedCustObj = null;
+      const updatedCusts = customers.map((c) => {
+        if (c.id === resolvedCustomerId) {
+          updatedCustObj = {
+            ...c,
+            totalSpend: (Number(c.totalSpend) || 0) + (cleanSaleData.totalAmount || 0),
+            totalOrders: (Number(c.totalOrders) || 0) + 1,
+            khataBalance:
+              (Number(c.khataBalance) || 0) +
+              (cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0),
+            lastVisit: cleanSaleData.date,
+          };
+          return updatedCustObj;
+        }
+        return c;
+      });
+      setCustomers(updatedCusts);
+      saveCustomers(updatedCusts);
+      if (user && updatedCustObj) syncCustomer(user.uid, updatedCustObj).catch(console.error);
+    }
+
     const newSale = {
-      ...saleData,
+      ...cleanSaleData,
+      customerId: resolvedCustomerId,
+      customerName: resolvedCustomerName,
       id: `sale-${Date.now()}`,
     };
     const updatedSales = [newSale, ...sales];
@@ -532,6 +588,45 @@ export default function App() {
     saveSuppliers(updated);
     if (user) deleteSupplierCloud(user.uid, supId).catch(console.error);
     showToast("Supplier removed.", "info");
+  };
+
+  // Save / Update CRM Customer
+  const handleSaveCustomer = (customerData) => {
+    const exists = customers.some((c) => c.id === customerData.id);
+    const updated = exists
+      ? customers.map((c) => (c.id === customerData.id ? customerData : c))
+      : [customerData, ...customers];
+    setCustomers(updated);
+    saveCustomers(updated);
+    if (user) syncCustomer(user.uid, customerData).catch(console.error);
+    showToast(exists ? `Updated "${customerData.name}"!` : `Added "${customerData.name}" to CRM!`);
+  };
+
+  // Delete CRM Customer
+  const handleDeleteCustomer = (custId, custName) => {
+    if (window.confirm(`Remove "${custName}" from your customer CRM?`)) {
+      const updated = customers.filter((c) => c.id !== custId);
+      setCustomers(updated);
+      saveCustomers(updated);
+      if (user) deleteCustomerCloud(user.uid, custId).catch(console.error);
+      showToast(`Removed "${custName}" from CRM.`, "info");
+    }
+  };
+
+  // Settle Khata (Udhar) Balance
+  const handleSettleKhata = (custId) => {
+    let settledObj = null;
+    const updated = customers.map((c) => {
+      if (c.id === custId) {
+        settledObj = { ...c, khataBalance: 0 };
+        return settledObj;
+      }
+      return c;
+    });
+    setCustomers(updated);
+    saveCustomers(updated);
+    if (user && settledObj) syncCustomer(user.uid, settledObj).catch(console.error);
+    showToast(`Marked Khata as paid for "${settledObj?.name || "Customer"}"!`);
   };
 
   // Quick 1-Click Starter Kirana Pack for New Stores (preserves store profile & suppliers)
@@ -789,6 +884,16 @@ export default function App() {
             />
           )}
 
+          {activeTab === "customers" && (
+            <CustomersView
+              customers={customers}
+              profile={profile}
+              onSaveCustomer={handleSaveCustomer}
+              onDeleteCustomer={handleDeleteCustomer}
+              onSettleKhata={handleSettleKhata}
+            />
+          )}
+
           {activeTab === "insights" && (
             <InsightsView
               insights={insights}
@@ -863,6 +968,7 @@ export default function App() {
         }}
         products={products}
         profile={profile}
+        customers={customers}
         onRecordSale={handleRecordSale}
         preselectedProductId={preselectedSaleProductId}
         onOpenAddProduct={() => {

@@ -8,6 +8,7 @@ export default function LogSaleModal({
   onClose,
   products,
   profile = {},
+  customers = [],
   onRecordSale,
   preselectedProductId,
   onOpenAddProduct,
@@ -19,6 +20,10 @@ export default function LogSaleModal({
   const [paymentMode, setPaymentMode] = useState("UPI");
   const [deliveryType, setDeliveryType] = useState("counter"); // 'counter' | 'home_delivery'
   const [deliveryNote, setDeliveryNote] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [addingNewCust, setAddingNewCust] = useState(false);
+  const [newCustName, setNewCustName] = useState("");
+  const [newCustPhone, setNewCustPhone] = useState("");
   const [error, setError] = useState("");
 
   const freeDeliveryEnabled = profile?.freeDeliveryEnabled ?? true;
@@ -34,6 +39,10 @@ export default function LogSaleModal({
     setQuantity(1);
     setDeliveryType("counter");
     setDeliveryNote("");
+    setSelectedCustomerId("");
+    setAddingNewCust(false);
+    setNewCustName("");
+    setNewCustPhone("");
     setError("");
   }, [isOpen, preselectedProductId, products]);
 
@@ -74,6 +83,8 @@ export default function LogSaleModal({
       return;
     }
 
+    const linkedCust = customers.find((c) => c.id === selectedCustomerId);
+
     onRecordSale({
       productId: selectedProduct.id,
       productName: selectedProduct.name,
@@ -85,6 +96,16 @@ export default function LogSaleModal({
       deliveryType,
       deliveryFee: 0,
       deliveryNote: deliveryType === "home_delivery" ? deliveryNote.trim() : "",
+      customerId: linkedCust?.id || "",
+      customerName: linkedCust?.name || (addingNewCust ? newCustName.trim() : ""),
+      newCustomer:
+        addingNewCust && newCustName.trim()
+          ? {
+              name: newCustName.trim(),
+              phone: newCustPhone.replace(/[^0-9+\-\s]/g, "").trim(),
+              address: deliveryType === "home_delivery" ? deliveryNote.trim() : "",
+            }
+          : null,
     });
 
     onClose();
@@ -311,6 +332,57 @@ export default function LogSaleModal({
               )}
             </div>
           )}
+
+          {/* Optional Customer CRM Picker */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="block font-semibold text-slate-700">
+                Customer (Optional — for CRM / Khata)
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingNewCust(!addingNewCust);
+                  setSelectedCustomerId("");
+                }}
+                className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+              >
+                {addingNewCust ? "Choose existing" : "+ New Customer"}
+              </button>
+            </div>
+
+            {addingNewCust ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={newCustName}
+                  onChange={(e) => setNewCustName(e.target.value)}
+                  placeholder="Customer Name"
+                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                />
+                <input
+                  type="tel"
+                  value={newCustPhone}
+                  onChange={(e) => setNewCustPhone(e.target.value)}
+                  placeholder="Phone (optional)"
+                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+            ) : (
+              <select
+                value={selectedCustomerId}
+                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
+              >
+                <option value="">Walk-in Customer (No CRM link)</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.rating >= 5 ? "⭐ Hero" : ""} {c.phone ? `(${c.phone})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
           {/* Payment Mode */}
           <div>

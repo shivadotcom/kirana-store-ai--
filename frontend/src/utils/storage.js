@@ -8,6 +8,7 @@ const KEYS = {
   ORDERS: "kiranastock_orders_v1",
   PROFILE: "kiranastock_profile_v1",
   SUPPLIERS: "kiranastock_suppliers_v1",
+  CUSTOMERS: "kiranastock_customers_v1",
   CUSTOM_SAMPLE_INITIALIZED: "kiranastock_init_v1",
   SAMPLE_SUPPLIERS_CLEARED: "kiranastock_sample_suppliers_cleared_v1",
 };
@@ -169,6 +170,27 @@ export function saveSuppliers(suppliers) {
     localStorage.setItem(KEYS.SUPPLIERS, JSON.stringify(suppliers));
   } catch (e) {
     console.error("Failed to save suppliers", e);
+  }
+}
+
+export function loadCustomers() {
+  try {
+    const raw = localStorage.getItem(KEYS.CUSTOMERS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.error("Failed to load customers", e);
+  }
+  return [];
+}
+
+export function saveCustomers(customers) {
+  try {
+    localStorage.setItem(KEYS.CUSTOMERS, JSON.stringify(customers));
+  } catch (e) {
+    console.error("Failed to save customers", e);
   }
 }
 
