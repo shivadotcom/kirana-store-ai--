@@ -298,7 +298,8 @@ export default function RestockView({
                           (Array.isArray(s.brandsSupplied) &&
                             s.brandsSupplied.some((b) => item.productName.toLowerCase().includes(b.toLowerCase())))
                       );
-                      const directPhone = item.supplierPhone || matchedSup?.phone || "";
+                      const rawPhone = item.supplierPhone || matchedSup?.phone || "";
+                      const directPhone = String(rawPhone).replace(/[^0-9+\-\s]/g, "").trim();
                       const supplierDisplayName = item.supplierName || matchedSup?.name || "";
                       const hasSupplier = Boolean(supplierDisplayName || directPhone);
 

@@ -17,7 +17,11 @@ export function generateSampleSalesCsv() {
     ["2026-11-25", "Coca-Cola Original Taste (750ml PET)", "9", "40", "Cash", "Chilled"],
   ];
 
-  return [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n");
+  return [headers.join(","), ...rows.map((r) => r.map((c) => {
+    const str = String(c ?? "");
+    const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }).join(","))].join("\n");
 }
 
 /**
@@ -49,6 +53,16 @@ export function parseSalesCsv(csvText, existingProducts = []) {
     return {
       success: false,
       error: "CSV file is empty or missing data rows.",
+      rows: [],
+      validCount: 0,
+      invalidCount: 0,
+    };
+  }
+
+  if (lines.length > 5001) {
+    return {
+      success: false,
+      error: "CSV file exceeds maximum limit of 5,000 rows per upload.",
       rows: [],
       validCount: 0,
       invalidCount: 0,

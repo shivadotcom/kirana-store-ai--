@@ -113,13 +113,13 @@ export default function App() {
     showToast(`App language switched to ${langCode.toUpperCase()}`);
   };
 
-  // Core Data State (Loaded from LocalStorage)
-  const [profile, setProfile] = useState(() => loadStoreProfile());
-  const [products, setProducts] = useState(() => loadProducts());
-  const [sales, setSales] = useState(() => loadSales(loadProducts()));
-  const [orders, setOrders] = useState(() => loadOrders());
-  const [suppliers, setSuppliers] = useState(() => loadSuppliers());
-  const [targetDays, setTargetDays] = useState(profile?.targetStockDays || 14);
+  // Core Data State (Isolated per authenticated shopkeeper; empty until cloud session loads)
+  const [profile, setProfile] = useState({ storeName: "", ownerName: "", targetStockDays: 14, currency: "₹" });
+  const [products, setProducts] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [targetDays, setTargetDays] = useState(14);
 
   // Toast Notifications
   const [toast, setToast] = useState(null);
@@ -150,8 +150,29 @@ export default function App() {
   const [fefoProduct, setFefoProduct] = useState(null);
 
   // Gamification & Rewards State
-  const [gamification, setGamification] = useState(() => loadGamification());
+  const [gamification, setGamification] = useState({ xp: 0, streak: 1, maxStreak: 1, unlockedAchievements: {}, history: [] });
   const [isRewardsModalOpen, setIsRewardsModalOpen] = useState(false);
+
+  const resetClientStoreState = () => {
+    setProfile({ storeName: "", ownerName: "", targetStockDays: 14, currency: "₹" });
+    setProducts([]);
+    setSales([]);
+    setOrders([]);
+    setSuppliers([]);
+    setTargetDays(14);
+    setGamification({ xp: 0, streak: 1, maxStreak: 1, unlockedAchievements: {}, history: [] });
+    clearAllData();
+    try {
+      [
+        "kiranastock_products_v1",
+        "kiranastock_sales_v1",
+        "kiranastock_orders_v1",
+        "kiranastock_profile_v1",
+        "kiranastock_suppliers_v1",
+        "kiranastock_gamification_v1",
+      ].forEach((k) => localStorage.removeItem(k));
+    } catch (_) {}
+  };
 
   // Listen to Firebase Auth state and load per-shopkeeper isolated Firestore data
   useEffect(() => {
@@ -184,6 +205,8 @@ export default function App() {
         } finally {
           setCloudLoading(false);
         }
+      } else {
+        resetClientStoreState();
       }
     });
     return () => unsubscribe();
