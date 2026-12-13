@@ -16,6 +16,16 @@ import {
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 
+export function getTransactionRating(cust) {
+  const spend = Number(cust?.totalSpend) || 0;
+  const orders = Number(cust?.totalOrders) || 0;
+  if (spend >= 2000 || orders >= 10) return 5;
+  if (spend >= 1000 || orders >= 5) return 4;
+  if (spend >= 400 || orders >= 3) return 3;
+  if (spend >= 100 || orders >= 1) return 2;
+  return 1;
+}
+
 export default function CustomersView({
   customers = [],
   profile = {},
@@ -39,13 +49,12 @@ export default function CustomersView({
     phone: "",
     address: "",
     landmark: "",
-    rating: 5,
     notes: "",
   });
 
   const openAddModal = () => {
     setEditingCustomer(null);
-    setForm({ name: "", phone: "", address: "", landmark: "", rating: 5, notes: "" });
+    setForm({ name: "", phone: "", address: "", landmark: "", notes: "" });
     setModalOpen(true);
   };
 
@@ -56,7 +65,6 @@ export default function CustomersView({
       phone: cust.phone || "",
       address: cust.address || "",
       landmark: cust.landmark || "",
-      rating: cust.rating || 5,
       notes: cust.notes || "",
     });
     setModalOpen(true);
@@ -65,6 +73,7 @@ export default function CustomersView({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!form.name.trim()) return;
+    const baseCust = editingCustomer || { totalSpend: 0, totalOrders: 0 };
     onSaveCustomer({
       ...(editingCustomer || {}),
       id: editingCustomer?.id || `cust-${Date.now()}`,
@@ -72,7 +81,7 @@ export default function CustomersView({
       phone: form.phone.replace(/[^0-9+\-\s]/g, "").trim(),
       address: form.address.trim(),
       landmark: form.landmark.trim(),
-      rating: Number(form.rating) || 5,
+      rating: getTransactionRating(baseCust),
       notes: form.notes.trim(),
       totalSpend: editingCustomer?.totalSpend || 0,
       totalOrders: editingCustomer?.totalOrders || 0,
@@ -82,14 +91,7 @@ export default function CustomersView({
     setModalOpen(false);
   };
 
-  const handleRate = (cust, stars) => {
-    onSaveCustomer({
-      ...cust,
-      rating: stars,
-    });
-  };
-
-  const isHeroCustomer = (c) => (Number(c.rating) || 0) >= 5 || (Number(c.totalSpend) || 0) >= 2000;
+  const isHeroCustomer = (c) => getTransactionRating(c) >= 5;
 
   const stats = useMemo(() => {
     const heroCount = customers.filter(isHeroCustomer).length;
@@ -115,7 +117,8 @@ export default function CustomersView({
         return true;
       })
       .sort((a, b) => {
-        if ((b.rating || 0) !== (a.rating || 0)) return (b.rating || 0) - (a.rating || 0);
+        const rDiff = getTransactionRating(b) - getTransactionRating(a);
+        if (rDiff !== 0) return rDiff;
         return (b.totalSpend || 0) - (a.totalSpend || 0);
       });
   }, [customers, filter, search]);
@@ -140,7 +143,7 @@ export default function CustomersView({
             Customer CRM &amp; Hero Ratings
           </h2>
           <p className="text-xs text-slate-500">
-            Track regular families, rate your Hero VIP customers, and manage Khata (Udhar)
+            Track regular families, auto-rate Hero VIPs by orders &amp; spend, and manage Khata (Udhar)
           </p>
         </div>
 
@@ -293,24 +296,20 @@ export default function CustomersView({
                     </div>
                   </div>
 
-                  {/* Interactive 1-5 Star Rating */}
-                  <div className="flex items-center gap-0.5 shrink-0" title="Rate Customer (1-5 Stars)">
+                  {/* Auto-computed 1-5 Star Rating based on transactions */}
+                  <div
+                    className="flex items-center gap-0.5 shrink-0"
+                    title={`Auto-rated from ${cust.totalOrders || 0} orders • ${formatINR(cust.totalSpend || 0)} spend`}
+                  >
                     {[1, 2, 3, 4, 5].map((star) => (
-                      <button
+                      <Star
                         key={star}
-                        type="button"
-                        onClick={() => handleRate(cust, star)}
-                        className="p-0.5 cursor-pointer hover:scale-110 transition-transform"
-                        aria-label={`Rate ${star} stars`}
-                      >
-                        <Star
-                          className={`w-4 h-4 ${
-                            star <= (cust.rating || 0)
-                              ? "fill-amber-400 text-amber-500"
-                              : "text-slate-300"
-                          }`}
-                        />
-                      </button>
+                        className={`w-4 h-4 ${
+                          star <= getTransactionRating(cust)
+                            ? "fill-amber-400 text-amber-500"
+                            : "text-slate-300"
+                        }`}
+                      />
                     ))}
                   </div>
                 </div>
@@ -418,19 +417,6 @@ export default function CustomersView({
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Customer Name *</label>
-                <input
-                  type="text"
-                  required
-                  disabled={Boolean(editingCustomer)}
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g., Sunita Sharma"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Phone / WhatsApp (Unique Customer ID) *
                 </label>
@@ -462,6 +448,19 @@ export default function CustomersView({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">Customer Name *</label>
+                <input
+                  type="text"
+                  required
+                  disabled={Boolean(editingCustomer)}
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g., Sunita Sharma"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   House / Flat / Gali (within 500m)
                 </label>
@@ -485,33 +484,6 @@ export default function CustomersView({
                   placeholder="e.g., Near Shiv Mandir Gate / Opp. Mother Dairy"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                 />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Customer Rating (5 Stars = Hero Customer)
-                </label>
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setForm({ ...form, rating: star })}
-                      className="p-1 cursor-pointer"
-                    >
-                      <Star
-                        className={`w-6 h-6 ${
-                          star <= form.rating
-                            ? "fill-amber-400 text-amber-500"
-                            : "text-slate-300"
-                        }`}
-                      />
-                    </button>
-                  ))}
-                  <span className="text-[11px] font-bold text-amber-700 ml-1">
-                    {form.rating === 5 ? "Hero VIP!" : `${form.rating} / 5`}
-                  </span>
-                </div>
               </div>
 
               <div>

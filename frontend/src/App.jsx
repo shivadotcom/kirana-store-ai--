@@ -61,7 +61,7 @@ import AuthView from "./components/AuthView";
 import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
 import CustomerStorefrontView from "./components/CustomerStorefrontView";
-import CustomersView from "./components/CustomersView";
+import CustomersView, { getTransactionRating } from "./components/CustomersView";
 import {
   loadStoreDataFromCloud,
   syncStoreProfile,
@@ -362,13 +362,16 @@ export default function App() {
         : null;
 
       if (existingByPhone) {
+        const nextSpend = (Number(existingByPhone.totalSpend) || 0) + (cleanSaleData.totalAmount || 0);
+        const nextOrders = (Number(existingByPhone.totalOrders) || 0) + 1;
         const mergedCust = {
           ...existingByPhone,
           name: existingByPhone.name || newCustomer.name,
           address: newCustomer.address || existingByPhone.address || "",
           landmark: newCustomer.landmark || existingByPhone.landmark || "",
-          totalSpend: (Number(existingByPhone.totalSpend) || 0) + (cleanSaleData.totalAmount || 0),
-          totalOrders: (Number(existingByPhone.totalOrders) || 0) + 1,
+          totalSpend: nextSpend,
+          totalOrders: nextOrders,
+          rating: getTransactionRating({ totalSpend: nextSpend, totalOrders: nextOrders }),
           khataBalance:
             (Number(existingByPhone.khataBalance) || 0) +
             (cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0),
@@ -381,17 +384,18 @@ export default function App() {
         saveCustomers(updatedCusts);
         if (user) syncCustomer(user.uid, mergedCust).catch(console.error);
       } else {
+        const initSpend = cleanSaleData.totalAmount || 0;
         const createdCust = {
           id: normPhone ? `cust-${normPhone}` : `cust-${Date.now()}`,
           name: newCustomer.name,
           phone: normPhone || newCustomer.phone || "",
           address: newCustomer.address || "",
           landmark: newCustomer.landmark || "",
-          rating: 5,
+          rating: getTransactionRating({ totalSpend: initSpend, totalOrders: 1 }),
           notes: "",
-          totalSpend: cleanSaleData.totalAmount || 0,
+          totalSpend: initSpend,
           totalOrders: 1,
-          khataBalance: cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0,
+          khataBalance: cleanSaleData.paymentMode === "Khata" ? initSpend : 0,
           lastVisit: cleanSaleData.date,
         };
         resolvedCustomerId = createdCust.id;
@@ -405,10 +409,13 @@ export default function App() {
       let updatedCustObj = null;
       const updatedCusts = customers.map((c) => {
         if (c.id === resolvedCustomerId) {
+          const nextSpend = (Number(c.totalSpend) || 0) + (cleanSaleData.totalAmount || 0);
+          const nextOrders = (Number(c.totalOrders) || 0) + 1;
           updatedCustObj = {
             ...c,
-            totalSpend: (Number(c.totalSpend) || 0) + (cleanSaleData.totalAmount || 0),
-            totalOrders: (Number(c.totalOrders) || 0) + 1,
+            totalSpend: nextSpend,
+            totalOrders: nextOrders,
+            rating: getTransactionRating({ totalSpend: nextSpend, totalOrders: nextOrders }),
             khataBalance:
               (Number(c.khataBalance) || 0) +
               (cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0),
@@ -572,9 +579,11 @@ export default function App() {
       let updatedCust = null;
       const updatedCusts = customers.map((c) => {
         if (c.id === oldSale.customerId) {
+          const nextSpend = Math.max(0, (Number(c.totalSpend) || 0) + (newAmt - oldAmt));
           updatedCust = {
             ...c,
-            totalSpend: Math.max(0, (Number(c.totalSpend) || 0) + (newAmt - oldAmt)),
+            totalSpend: nextSpend,
+            rating: getTransactionRating({ totalSpend: nextSpend, totalOrders: c.totalOrders || 0 }),
             khataBalance: Math.max(0, (Number(c.khataBalance) || 0) + (newKhata - oldKhata)),
           };
           return updatedCust;
@@ -631,10 +640,13 @@ export default function App() {
       let updatedCust = null;
       const updatedCusts = customers.map((c) => {
         if (c.id === oldSale.customerId) {
+          const nextOrders = Math.max(0, (Number(c.totalOrders) || 0) - 1);
+          const nextSpend = Math.max(0, (Number(c.totalSpend) || 0) - oldAmt);
           updatedCust = {
             ...c,
-            totalOrders: Math.max(0, (Number(c.totalOrders) || 0) - 1),
-            totalSpend: Math.max(0, (Number(c.totalSpend) || 0) - oldAmt),
+            totalOrders: nextOrders,
+            totalSpend: nextSpend,
+            rating: getTransactionRating({ totalSpend: nextSpend, totalOrders: nextOrders }),
             khataBalance:
               oldSale.paymentMode === "Khata"
                 ? Math.max(0, (Number(c.khataBalance) || 0) - oldAmt)
@@ -764,15 +776,22 @@ export default function App() {
     let updated;
 
     if (existingById) {
-      updated = customers.map((c) => (c.id === cleanCustomer.id ? cleanCustomer : c));
+      finalCustomer = {
+        ...cleanCustomer,
+        rating: getTransactionRating(cleanCustomer),
+      };
+      updated = customers.map((c) => (c.id === cleanCustomer.id ? finalCustomer : c));
     } else if (existingByPhone) {
       // Merge into existing customer with same phone (preserve order history & Khata)
+      const mergedSpend = existingByPhone.totalSpend || 0;
+      const mergedOrders = existingByPhone.totalOrders || 0;
       finalCustomer = {
         ...existingByPhone,
         ...cleanCustomer,
         id: existingByPhone.id,
-        totalSpend: existingByPhone.totalSpend || 0,
-        totalOrders: existingByPhone.totalOrders || 0,
+        totalSpend: mergedSpend,
+        totalOrders: mergedOrders,
+        rating: getTransactionRating({ totalSpend: mergedSpend, totalOrders: mergedOrders }),
         khataBalance: existingByPhone.khataBalance || 0,
       };
       updated = customers.map((c) => (c.id === existingByPhone.id ? finalCustomer : c));
@@ -780,6 +799,7 @@ export default function App() {
       finalCustomer = {
         ...cleanCustomer,
         id: normPhone ? `cust-${normPhone}` : cleanCustomer.id || `cust-${Date.now()}`,
+        rating: getTransactionRating(cleanCustomer),
       };
       updated = [finalCustomer, ...customers];
     }

@@ -400,17 +400,17 @@ export default function LogSaleModal({
               <div className="space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
-                    type="text"
-                    value={newCustName}
-                    onChange={(e) => setNewCustName(e.target.value)}
-                    placeholder="Customer Name *"
-                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                  />
-                  <input
                     type="tel"
                     value={newCustPhone}
                     onChange={(e) => setNewCustPhone(e.target.value)}
                     placeholder="Phone (Unique ID) *"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                  <input
+                    type="text"
+                    value={newCustName}
+                    onChange={(e) => setNewCustName(e.target.value)}
+                    placeholder="Customer Name *"
                     className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
