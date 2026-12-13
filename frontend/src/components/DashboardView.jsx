@@ -614,6 +614,42 @@ export default function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* 5. BEAT QUICK COMMERCE: FREE 500M LOCAL DELIVERY STRIP */}
+      <div className="bg-white rounded-2xl border border-blue-200/90 p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <Truck className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Free 500m Local Delivery Active (Orders ₹200+)
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                ₹0 Extra Charge
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Beat Zepto &amp; Blinkit in your neighborhood—record delivery bills in POS or share your ₹0 WhatsApp Status promo.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={onOpenLogSale}
+            className="px-3.5 py-2 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white text-xs font-bold shadow-2xs cursor-pointer"
+          >
+            + Log Delivery Sale
+          </button>
+          <button
+            onClick={() => setActiveTab("settings")}
+            className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold cursor-pointer"
+          >
+            Share Offer (₹0) →
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -179,5 +179,37 @@ export async function seedSampleStoreCloud(uid, { products, sales, orders, profi
     batchWriteCollection(uid, "sales", sales || []),
     batchWriteCollection(uid, "orders", orders || []),
     batchWriteCollection(uid, "suppliers", suppliers || []),
+    syncPublicStorefront(uid, profile, products || []),
   ]);
+}
+
+// Public 500m Customer Storefront Sync (ONLY public customer-facing fields — no purchasePrice or supplier contacts)
+export async function syncPublicStorefront(uid, profile, products = []) {
+  if (!uid) return;
+  const publicItems = (products || []).map((p) => ({
+    id: p.id,
+    name: p.name || "",
+    category: p.category || "General",
+    unit: p.unit || "Unit",
+    sellingPrice: Number(p.sellingPrice) || 0,
+    inStock: (Number(p.currentStock) || 0) > 0,
+  }));
+
+  await setDoc(doc(db, "publicStores", uid), {
+    storeName: profile?.storeName || "Local Kirana Store",
+    phone: String(profile?.phone || "").replace(/[^0-9+\-\s]/g, "").trim(),
+    address: profile?.address || "",
+    freeDeliveryEnabled: profile?.freeDeliveryEnabled ?? true,
+    freeDeliveryRadiusMeters: Number(profile?.freeDeliveryRadiusMeters ?? 500),
+    freeDeliveryMinAmount: Number(profile?.freeDeliveryMinAmount ?? 200),
+    items: publicItems,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function loadPublicStorefront(storeId) {
+  if (!storeId) return null;
+  const snap = await getDoc(doc(db, "publicStores", storeId));
+  if (!snap.exists()) return null;
+  return snap.data();
 }

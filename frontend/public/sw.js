@@ -1,5 +1,5 @@
 // KiranaStock AI Service Worker (Offline Shell & Fast Load for Indian Mobile Networks)
-const CACHE_NAME = "kiranastock-pwa-v1";
+const CACHE_NAME = "kiranastock-pwa-v2";
 const STATIC_ASSETS = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -23,8 +23,8 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Never cache Firebase / Google APIs or cross-origin requests
-  if (url.origin !== self.location.origin) return;
+  // Never cache Firebase / Google APIs, cross-origin requests, or localhost dev server
+  if (url.origin !== self.location.origin || url.hostname === "localhost") return;
 
   // Network-first for HTML navigations so users always get latest app updates
   if (request.mode === "navigate") {

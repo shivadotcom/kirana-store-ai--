@@ -286,17 +286,27 @@ export default function SalesView({
                           {formatINR(sale.totalAmount || sale.quantity * sale.sellingPrice)}
                         </td>
                         <td className="py-2.5 px-3">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                              sale.paymentMode === "UPI"
-                                ? "bg-purple-100 text-purple-700"
-                                : sale.paymentMode === "Khata"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
-                          >
-                            {sale.paymentMode || "Cash"}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+                                sale.paymentMode === "UPI"
+                                  ? "bg-purple-100 text-purple-700"
+                                  : sale.paymentMode === "Khata"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {sale.paymentMode || "Cash"}
+                            </span>
+                            {sale.deliveryType === "home_delivery" && (
+                              <span
+                                title={sale.deliveryNote || "500m Free Local Delivery"}
+                                className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200"
+                              >
+                                🚲 500m Free
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-4 text-right">
                           <button

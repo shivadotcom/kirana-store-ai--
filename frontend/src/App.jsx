@@ -59,9 +59,11 @@ import { INITIAL_PRODUCTS } from "./data/initialData";
 import AuthView from "./components/AuthView";
 import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
+import CustomerStorefrontView from "./components/CustomerStorefrontView";
 import {
   loadStoreDataFromCloud,
   syncStoreProfile,
+  syncPublicStorefront,
   syncGamificationCloud,
   syncProduct,
   deleteProductCloud,
@@ -76,6 +78,11 @@ import {
 } from "./utils/firestoreSync";
 
 export default function App() {
+  // Check if opened via public customer QR storefront link (?shop=<uid>)
+  const [publicShopId, setPublicShopId] = useState(() =>
+    new URLSearchParams(window.location.search).get("shop") || ""
+  );
+
   // Firebase Auth & Cloud Store State
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -191,6 +198,7 @@ export default function App() {
           setOrders(cloudData.orders);
           setSuppliers(cloudData.suppliers);
           setTargetDays(cloudData.profile?.targetStockDays || 14);
+          syncPublicStorefront(firebaseUser.uid, cloudData.profile, cloudData.products).catch(console.error);
 
           const { updatedState, events } = processDailyLogin(cloudData.gamification);
           setGamification(updatedState);
@@ -261,7 +269,10 @@ export default function App() {
     }
     setProducts(updated);
     saveProducts(updated);
-    if (user) syncProduct(user.uid, savedProd).catch(console.error);
+    if (user) {
+      syncProduct(user.uid, savedProd).catch(console.error);
+      syncPublicStorefront(user.uid, profile, updated).catch(console.error);
+    }
     setEditingProduct(null);
   };
 
@@ -495,7 +506,10 @@ export default function App() {
   const handleSaveProfile = (newProfile) => {
     setProfile(newProfile);
     saveStoreProfile(newProfile);
-    if (user) syncStoreProfile(user.uid, newProfile).catch(console.error);
+    if (user) {
+      syncStoreProfile(user.uid, newProfile).catch(console.error);
+      syncPublicStorefront(user.uid, newProfile, products).catch(console.error);
+    }
     if (newProfile.targetStockDays) {
       setTargetDays(newProfile.targetStockDays);
     }
@@ -578,6 +592,18 @@ export default function App() {
     setInspectingPrediction(prediction);
     setIsFormulaModalOpen(true);
   };
+
+  if (publicShopId) {
+    return (
+      <CustomerStorefrontView
+        storeId={publicShopId}
+        onGoHome={() => {
+          window.history.replaceState({}, "", window.location.pathname);
+          setPublicShopId("");
+        }}
+      />
+    );
+  }
 
   if (authLoading || cloudLoading) {
     return (
@@ -776,6 +802,7 @@ export default function App() {
           {activeTab === "settings" && (
             <SettingsView
               profile={profile}
+              userUid={user?.uid || ""}
               onSaveProfile={handleSaveProfile}
               onResetSampleData={handleResetSampleData}
               onClearAllData={handleClearAllData}
@@ -835,8 +862,14 @@ export default function App() {
           setPreselectedSaleProductId(null);
         }}
         products={products}
+        profile={profile}
         onRecordSale={handleRecordSale}
         preselectedProductId={preselectedSaleProductId}
+        onOpenAddProduct={() => {
+          setEditingProduct(null);
+          setIsProductModalOpen(true);
+        }}
+        onLoadStarterPack={handleLoadStarterPack}
       />
 
       <CsvImportModal

@@ -13,6 +13,12 @@ import {
   Globe,
   ChevronDown,
   ChevronUp,
+  Truck,
+  Copy,
+  Check,
+  MessageSquare,
+  ExternalLink,
+  QrCode,
 } from "lucide-react";
 import { downloadFile } from "../utils/csvHelper";
 import { exportBackupJSON, importBackupJSON } from "../utils/storage";
@@ -20,6 +26,7 @@ import { INDIAN_LANGUAGES } from "../utils/i18n";
 
 export default function SettingsView({
   profile,
+  userUid = "",
   onSaveProfile,
   onResetSampleData,
   onClearAllData,
@@ -30,10 +37,41 @@ export default function SettingsView({
   t = (key) => key,
   hinglishMode,
 }) {
-  const [formData, setFormData] = useState({ ...profile });
+  const [formData, setFormData] = useState({
+    freeDeliveryEnabled: true,
+    freeDeliveryRadiusMeters: 500,
+    freeDeliveryMinAmount: 200,
+    ...profile,
+  });
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [importStatus, setImportStatus] = useState(null);
   const [showAllLanguages, setShowAllLanguages] = useState(false);
+  const [copiedPromo, setCopiedPromo] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const storefrontUrl = userUid ? `${window.location.origin}/?shop=${userUid}` : "";
+  const qrImageUrl = storefrontUrl
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(storefrontUrl)}`
+    : "";
+
+  const deliveryOfferText = `🏠 *${formData.storeName || "Our Kirana Store"}* — FREE Home Delivery within *${formData.freeDeliveryRadiusMeters || 500}m* on orders *₹${formData.freeDeliveryMinAmount || 200}+*!\n✅ ₹0 Delivery Charge | ✅ ₹0 Handling Fee\n${storefrontUrl ? `🛒 Order online in 15 mins: ${storefrontUrl}\n` : ""}📲 Or send your list on WhatsApp${formData.phone ? ` (${formData.phone})` : ""}!`;
+
+  const handleCopyLink = async () => {
+    if (!storefrontUrl) return;
+    try {
+      await navigator.clipboard.writeText(storefrontUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch (_) {}
+  };
+
+  const handleCopyPromo = async () => {
+    try {
+      await navigator.clipboard.writeText(deliveryOfferText);
+      setCopiedPromo(true);
+      setTimeout(() => setCopiedPromo(false), 2000);
+    } catch (_) {}
+  };
 
   // In compact mode, show top 7 primary languages (ensuring selected language is included)
   const displayedLanguages = useMemo(() => {
@@ -272,6 +310,161 @@ export default function SettingsView({
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
             />
+          </div>
+
+          {/* Beat Quick Commerce: Free 500m Local Delivery (₹0 API Cost) */}
+          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-emerald-700" />
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    Free Local Delivery Offer (Beat Zepto &amp; Blinkit)
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    ₹0 messaging cost — share via WhatsApp Status or counter QR
+                  </div>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(formData.freeDeliveryEnabled)}
+                  onChange={(e) =>
+                    setFormData({ ...formData, freeDeliveryEnabled: e.target.checked })
+                  }
+                  className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Active</span>
+              </label>
+            </div>
+
+            {formData.freeDeliveryEnabled && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Delivery Radius (Meters)
+                    </label>
+                    <input
+                      type="number"
+                      min="100"
+                      max="5000"
+                      value={formData.freeDeliveryRadiusMeters}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          freeDeliveryRadiusMeters: Number(e.target.value) || 500,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Minimum Order Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.freeDeliveryMinAmount}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          freeDeliveryMinAmount: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl border border-emerald-200 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-slate-700">
+                    ₹0 Neighborhood Promo Message (Copy to WhatsApp Status / Colony Group):
+                  </div>
+                  <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                    {deliveryOfferText}
+                  </pre>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyPromo}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedPromo ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Copied Offer!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Offer Text</span>
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(deliveryOfferText)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Share on WhatsApp (₹0)</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* Live 500m Customer QR Storefront Link */}
+                {storefrontUrl && (
+                  <div className="bg-white rounded-xl border border-blue-200 p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                        <QrCode className="w-4 h-4 text-blue-600" />
+                        <span>Your 500m Customer Ordering Link &amp; Counter QR</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Neighbors scan this QR or open your link to browse live stock and send ₹200+ free delivery orders directly to your WhatsApp.
+                      </p>
+                      <div className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate text-slate-700">
+                        {storefrontUrl}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyLink}
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{copiedLink ? "Copied Link!" : "Copy Store Link"}</span>
+                        </button>
+                        <a
+                          href={storefrontUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <span>Preview Customer Store</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 bg-white p-2 rounded-xl border border-slate-200 text-center self-center sm:self-auto">
+                      <img
+                        src={qrImageUrl}
+                        alt="Store QR Code"
+                        className="w-28 h-28 rounded-lg"
+                      />
+                      <div className="text-[10px] font-bold text-slate-500 mt-1">
+                        Scan to Order (500m)
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="flex items-center justify-between pt-2">

@@ -418,6 +418,16 @@ export default function LandingView({
                     Saved ₹650
                   </span>
                 </div>
+
+                {/* Beat Zepto/Blinkit Free 500m Delivery Pill */}
+                <div className="rounded-2xl bg-blue-50/80 border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-800">
+                    🚲 <b>Free 500m Delivery</b> on ₹200+ orders — Beat Quick Commerce (₹0 fee)
+                  </div>
+                  <span className="text-[11px] font-bold text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full w-fit shrink-0">
+                    ₹0 API Cost
+                  </span>
+                </div>
               </div>
             </div>
           </div>

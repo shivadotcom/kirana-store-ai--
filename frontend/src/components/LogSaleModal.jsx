@@ -7,14 +7,23 @@ export default function LogSaleModal({
   isOpen,
   onClose,
   products,
+  profile = {},
   onRecordSale,
   preselectedProductId,
+  onOpenAddProduct,
+  onLoadStarterPack,
 }) {
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [saleDate, setSaleDate] = useState(new Date().toISOString().split("T")[0]);
   const [paymentMode, setPaymentMode] = useState("UPI");
+  const [deliveryType, setDeliveryType] = useState("counter"); // 'counter' | 'home_delivery'
+  const [deliveryNote, setDeliveryNote] = useState("");
   const [error, setError] = useState("");
+
+  const freeDeliveryEnabled = profile?.freeDeliveryEnabled ?? true;
+  const freeDeliveryMin = Number(profile?.freeDeliveryMinAmount ?? 200);
+  const freeDeliveryRadius = Number(profile?.freeDeliveryRadiusMeters ?? 500);
 
   useEffect(() => {
     if (preselectedProductId) {
@@ -23,6 +32,8 @@ export default function LogSaleModal({
       setProductId(products[0].id);
     }
     setQuantity(1);
+    setDeliveryType("counter");
+    setDeliveryNote("");
     setError("");
   }, [isOpen, preselectedProductId, products]);
 
@@ -71,6 +82,9 @@ export default function LogSaleModal({
       sellingPrice: selectedProduct.sellingPrice,
       totalAmount,
       paymentMode,
+      deliveryType,
+      deliveryFee: 0,
+      deliveryNote: deliveryType === "home_delivery" ? deliveryNote.trim() : "",
     });
 
     onClose();
@@ -78,7 +92,7 @@ export default function LogSaleModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
@@ -98,21 +112,57 @@ export default function LogSaleModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Product Select */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Select Product *</label>
-            <select
-              value={productId}
-              onChange={(e) => setProductId(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (Stock: {p.currentStock} {p.unit})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Product Select (or Empty Store Quick Start) */}
+          {products.length === 0 ? (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5 text-center">
+              <div className="text-xs font-bold text-amber-950">
+                Your store has 0 products right now!
+              </div>
+              <p className="text-[11px] text-amber-800">
+                Load the Top 18 Kirana Items in 1 click or add your first product before recording a sale.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                {onLoadStarterPack && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onLoadStarterPack();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    ⚡ Load Top 18 Kirana Items
+                  </button>
+                )}
+                {onOpenAddProduct && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAddProduct();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
+                  >
+                    + Add Product
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Select Product *</label>
+              <select
+                value={productId}
+                onChange={(e) => setProductId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
+              >
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (Stock: {p.currentStock} {p.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Stock Context banner */}
           {selectedProduct && (
@@ -208,6 +258,57 @@ export default function LogSaleModal({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Local 500m Free Delivery vs Counter Pickup */}
+          {freeDeliveryEnabled && (
+            <div className="space-y-2">
+              <label className="block font-semibold text-slate-700">Order Type</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryType("counter")}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    deliveryType === "counter"
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  🏪 Counter Pickup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryType("home_delivery")}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    deliveryType === "home_delivery"
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  🚲 {freeDeliveryRadius}m Delivery (₹0)
+                </button>
+              </div>
+
+              {totalAmount >= freeDeliveryMin ? (
+                <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                  ✅ Free {freeDeliveryRadius}m Delivery Unlocked (Bill ≥ ₹{freeDeliveryMin}, ₹0 extra charge)
+                </div>
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                  Add ₹{Math.max(0, freeDeliveryMin - totalAmount)} more to unlock Free {freeDeliveryRadius}m Delivery
+                </div>
+              )}
+
+              {deliveryType === "home_delivery" && (
+                <input
+                  type="text"
+                  value={deliveryNote}
+                  onChange={(e) => setDeliveryNote(e.target.value)}
+                  placeholder="Customer Name / Flat / Gali (within 500m)"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                />
+              )}
             </div>
           )}
 
