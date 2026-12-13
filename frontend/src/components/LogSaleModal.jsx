@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
-import { X, ShoppingCart, IndianRupee, CreditCard, Banknote, Calendar, Layers, Zap } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { X, ShoppingCart, ScanBarcode, Search, Trash2, Plus, AlertTriangle } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 import { normalizeBatches } from "../utils/fefoHelper";
+import { getExpiryStatus } from "../utils/barcodeHelper";
 
 export default function LogSaleModal({
   isOpen,
@@ -15,8 +16,16 @@ export default function LogSaleModal({
   onLoadStarterPack,
   onLoadSampleCustomers,
 }) {
-  const [productId, setProductId] = useState("");
-  const [quantity, setQuantity] = useState(1);
+  // Multi-item cart: [{ productId, quantity }]
+  const [cart, setCart] = useState([]);
+  const [productQuery, setProductQuery] = useState("");
+  const [showBrowseSelect, setShowBrowseSelect] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerMsg, setScannerMsg] = useState("");
+  const searchInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
   const [saleDate, setSaleDate] = useState(new Date().toISOString().split("T")[0]);
   const [paymentMode, setPaymentMode] = useState("");
   const [cashReceived, setCashReceived] = useState("");
@@ -36,13 +45,27 @@ export default function LogSaleModal({
   const freeDeliveryMin = Number(profile?.freeDeliveryMinAmount ?? 200);
   const freeDeliveryRadius = Number(profile?.freeDeliveryRadiusMeters ?? 500);
 
-  useEffect(() => {
-    if (preselectedProductId) {
-      setProductId(preselectedProductId);
-    } else if (products.length > 0 && !productId) {
-      setProductId(products[0].id);
+  const stopCameraScanner = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     }
-    setQuantity(1);
+    setScannerOpen(false);
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopCameraScanner();
+      return;
+    }
+    if (preselectedProductId) {
+      setCart([{ productId: preselectedProductId, quantity: 1 }]);
+    } else {
+      setCart([]);
+    }
+    setProductQuery("");
+    setShowBrowseSelect(false);
+    setScannerMsg("");
     setPaymentMode("");
     setCashReceived("");
     setDeliveryType("counter");
@@ -56,42 +79,205 @@ export default function LogSaleModal({
     setNewCustAddress("");
     setNewCustLandmark("");
     setError("");
-  }, [isOpen, preselectedProductId, products]);
+    setTimeout(() => searchInputRef.current?.focus(), 80);
+  }, [isOpen, preselectedProductId]);
+
+  useEffect(() => {
+    return () => stopCameraScanner();
+  }, []);
 
   if (!isOpen) return null;
 
-  const selectedProduct = products.find((p) => p.id === productId);
-  const unitPrice = selectedProduct ? selectedProduct.sellingPrice : 0;
-  const currentStock = selectedProduct ? selectedProduct.currentStock : 0;
-  const totalAmount = (Number(quantity) || 0) * unitPrice;
-
-  // FEFO (First Expired, First Out) batch breakdown
-  const batches = selectedProduct ? normalizeBatches(selectedProduct) : [];
-  const activeBatches = batches.filter((b) => Number(b.quantity) > 0);
-
-  let fefoBreakdown = [];
-  let tempQty = Number(quantity) || 0;
-  for (const b of activeBatches) {
-    if (tempQty <= 0) break;
-    const take = Math.min(Number(b.quantity) || 0, tempQty);
-    fefoBreakdown.push({
-      batchNo: b.batchNo || "Main Batch",
-      expiryDate: b.expiryDate,
-      take,
-      remaining: (Number(b.quantity) || 0) - take,
+  const addProductToCart = (prod) => {
+    if (!prod) return;
+    setCart((prev) => {
+      const existing = prev.find((i) => i.productId === prod.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.productId === prod.id ? { ...i, quantity: i.quantity + 1 } : i
+        );
+      }
+      return [...prev, { productId: prod.id, quantity: 1 }];
     });
-    tempQty -= take;
-  }
+    setProductQuery("");
+    setShowBrowseSelect(false);
+    setError("");
+    searchInputRef.current?.focus();
+  };
+
+  const updateCartQty = (pid, nextQty) => {
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((i) => i.productId !== pid));
+      return;
+    }
+    setCart((prev) =>
+      prev.map((i) => (i.productId === pid ? { ...i, quantity: nextQty } : i))
+    );
+  };
+
+  const removeFromCart = (pid) => {
+    setCart((prev) => prev.filter((i) => i.productId !== pid));
+  };
+
+  const handleProductSearchChange = (val) => {
+    setProductQuery(val);
+    const trimmed = val.trim().toLowerCase();
+    if (trimmed.length >= 4) {
+      const exactCode = products.find(
+        (p) =>
+          (p.barcode && p.barcode.trim().toLowerCase() === trimmed) ||
+          (p.sku && p.sku.trim().toLowerCase() === trimmed)
+      );
+      if (exactCode) {
+        addProductToCart(exactCode);
+      }
+    }
+  };
+
+  const matchingProducts = (() => {
+    const q = productQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return products
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.sku && p.sku.toLowerCase().includes(q)) ||
+          (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+          (p.category && p.category.toLowerCase().includes(q))
+      )
+      .slice(0, 6);
+  })();
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (matchingProducts.length === 1) {
+        addProductToCart(matchingProducts[0]);
+      } else if (matchingProducts.length > 1) {
+        addProductToCart(matchingProducts[0]);
+      }
+    }
+  };
+
+  const startCameraScanner = async () => {
+    if (scannerOpen) {
+      stopCameraScanner();
+      return;
+    }
+    setScannerMsg("");
+    if (typeof window === "undefined" || !navigator?.mediaDevices?.getUserMedia) {
+      setScannerMsg("Camera not available — type or scan with USB/Bluetooth scanner above.");
+      searchInputRef.current?.focus();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+      });
+      streamRef.current = stream;
+      setScannerOpen(true);
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 50);
+
+      if ("BarcodeDetector" in window) {
+        const detector = new window.BarcodeDetector({
+          formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
+        });
+        const scanLoop = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            if (codes && codes.length > 0) {
+              const raw = String(codes[0].rawValue || "").trim();
+              if (raw) {
+                const match = products.find(
+                  (p) =>
+                    (p.barcode && p.barcode.trim().toLowerCase() === raw.toLowerCase()) ||
+                    (p.sku && p.sku.trim().toLowerCase() === raw.toLowerCase())
+                );
+                if (match) {
+                  addProductToCart(match);
+                  stopCameraScanner();
+                  return;
+                } else {
+                  setProductQuery(raw);
+                  setScannerMsg(`Scanned "${raw}" — not linked to any product yet.`);
+                  stopCameraScanner();
+                  return;
+                }
+              }
+            }
+          } catch {
+            // ignore frame detection errors
+          }
+          if (streamRef.current) requestAnimationFrame(scanLoop);
+        };
+        requestAnimationFrame(scanLoop);
+      } else {
+        setScannerMsg("Live camera preview active. For auto-decode, use Chrome/Android or USB/Bluetooth barcode scanner.");
+      }
+    } catch {
+      setScannerMsg("Camera permission denied — type SKU/name or use USB scanner above.");
+      searchInputRef.current?.focus();
+    }
+  };
+
+  // Resolve cart items with product details & FEFO preview
+  const resolvedCart = cart
+    .map((item) => {
+      const prod = products.find((p) => p.id === item.productId);
+      if (!prod) return null;
+      const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+      const batches = normalizeBatches(prod).filter((b) => Number(b.quantity) > 0);
+      const fefoBreakdown = [];
+      let rem = qty;
+      for (const b of batches) {
+        if (rem <= 0) break;
+        const take = Math.min(Number(b.quantity) || 0, rem);
+        const expInfo = getExpiryStatus(b.expiryDate);
+        fefoBreakdown.push({
+          batchNo: b.batchNo || "Main Batch",
+          expiryDate: b.expiryDate,
+          take,
+          isExpired: expInfo.isExpired,
+          badge: expInfo.badge,
+        });
+        rem -= take;
+      }
+      const prodExp = getExpiryStatus(prod.expiryDate);
+      const expiredBatch = fefoBreakdown.find((b) => b.isExpired);
+      const isExpired = Boolean(expiredBatch) || (fefoBreakdown.length === 0 && prodExp.isExpired);
+      const expiredBadge = expiredBatch ? expiredBatch.badge : prodExp.isExpired ? prodExp.badge : "";
+
+      return {
+        product: prod,
+        quantity: qty,
+        sellingPrice: Number(prod.sellingPrice) || 0,
+        lineTotal: qty * (Number(prod.sellingPrice) || 0),
+        fefoBreakdown,
+        isExpired,
+        expiredBadge,
+      };
+    })
+    .filter(Boolean);
+
+  const hasExpiredItems = resolvedCart.some((item) => item.isExpired);
+  const totalAmount = resolvedCart.reduce((sum, item) => sum + item.lineTotal, 0);
+  const totalUnits = resolvedCart.reduce((sum, item) => sum + item.quantity, 0);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const qty = parseInt(quantity, 10);
-    if (!selectedProduct) {
-      setError("Please select a product");
+    if (resolvedCart.length === 0) {
+      setError("Please add at least one product to the bill");
+      searchInputRef.current?.focus();
       return;
     }
-    if (isNaN(qty) || qty <= 0) {
-      setError("Please enter a valid positive quantity");
+    if (hasExpiredItems) {
+      setError("Cannot bill expired item(s) — please remove flagged item(s) to protect customer quality.");
       return;
     }
     if (!paymentMode) {
@@ -108,11 +294,14 @@ export default function LogSaleModal({
       .join(" • ");
 
     onRecordSale({
-      productId: selectedProduct.id,
-      productName: selectedProduct.name,
-      quantity: qty,
+      items: resolvedCart.map((c) => ({
+        productId: c.product.id,
+        productName: c.product.name,
+        quantity: c.quantity,
+        sellingPrice: c.sellingPrice,
+        totalAmount: c.lineTotal,
+      })),
       date: saleDate,
-      sellingPrice: selectedProduct.sellingPrice,
       totalAmount,
       paymentMode,
       cashReceived: paymentMode === "Cash" && cashNum > 0 ? cashNum : undefined,
@@ -137,480 +326,609 @@ export default function LogSaleModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
-              <ShoppingCart className="w-5 h-5" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Sticky Minimal Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 shrink-0 bg-white">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 rounded-xl bg-emerald-100 text-emerald-800">
+              <ShoppingCart className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">Log Daily Customer Sale</h3>
-              <p className="text-xs text-slate-500">Record sold units &amp; update physical stock</p>
+              <h3 className="text-sm font-bold text-slate-900 leading-tight">Log Customer Sale</h3>
+              <p className="text-[11px] text-slate-500">Multi-item POS • Search, SKU or Barcode</p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              required
+              value={saleDate}
+              onChange={(e) => setSaleDate(e.target.value)}
+              className="px-2 py-1 text-[11px] bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+              title="Sale Date"
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Product Select (or Empty Store Quick Start) */}
-          {products.length === 0 ? (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5 text-center">
-              <div className="text-xs font-bold text-amber-950">
-                Your store has 0 products right now!
-              </div>
-              <p className="text-[11px] text-amber-800">
-                Load the Top 18 Kirana Items in 1 click or add your first product before recording a sale.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
-                {onLoadStarterPack && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLoadStarterPack();
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    ⚡ Load Top 18 Kirana Items
-                  </button>
-                )}
-                {onOpenAddProduct && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenAddProduct();
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
-                  >
-                    + Add Product
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Select Product *</label>
-              <select
-                value={productId}
-                onChange={(e) => setProductId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (Stock: {p.currentStock} {p.unit})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Stock Context banner */}
-          {selectedProduct && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-500">Current Shelf Stock:</span>
-                <span className="font-bold text-slate-900 ml-1.5">
-                  {selectedProduct.currentStock} {selectedProduct.unit}
-                </span>
-              </div>
-              <div>
-                <span className="text-[11px] text-slate-500">Rate:</span>
-                <span className="font-bold text-emerald-700 ml-1.5">
-                  {formatINR(selectedProduct.sellingPrice)}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Quantity & Date */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Quantity Sold *
-              </label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setQuantity(Math.max(1, Number(quantity) - 1))}
-                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
-                >
-                  -
-                </button>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                  className="w-full text-center px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-emerald-500 font-bold text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setQuantity(Number(quantity) + 1)}
-                  className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
-                >
-                  +
-                </button>
-              </div>
-              {selectedProduct && Number(quantity) > selectedProduct.currentStock && (
-                <p className="text-amber-600 text-[10px] mt-1 font-medium">
-                  Note: Sale quantity exceeds recorded stock ({selectedProduct.currentStock})
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Sale Date *</label>
-              <input
-                type="date"
-                required
-                value={saleDate}
-                onChange={(e) => setSaleDate(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 text-slate-700 font-medium"
-              />
-            </div>
-          </div>
-
-          {/* FEFO Auto-Deduction Preview Box */}
-          {activeBatches.length > 0 && (
-            <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200 space-y-1.5">
-              <div className="flex items-center justify-between text-purple-900 font-bold text-[11px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
-                  <span>FEFO Auto-Deduction (First Expired, First Out)</span>
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          {/* Scrollable Body */}
+          <div className="p-4 space-y-3 overflow-y-auto text-xs flex-1">
+            {/* Product Search / SKU / Barcode Scanner (or Empty Store Quick Start) */}
+            {products.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-center">
+                <div className="text-xs font-bold text-amber-950">
+                  Your store has 0 products right now!
                 </div>
-                <span className="text-[10px] bg-purple-200/80 text-purple-900 px-1.5 py-0.5 rounded font-mono">
-                  Earliest Expiry First
-                </span>
+                <p className="text-[11px] text-amber-800">
+                  Load Top 18 Kirana Items in 1 click or add a product first.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                  {onLoadStarterPack && (
+                    <button
+                      type="button"
+                      onClick={() => onLoadStarterPack()}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      ⚡ Load Top 18 Kirana Items
+                    </button>
+                  )}
+                  {onOpenAddProduct && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAddProduct();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
+                    >
+                      + Add Product
+                    </button>
+                  )}
+                </div>
               </div>
-              <p className="text-[10px] text-purple-800">
-                Units will be deducted automatically from the earliest expiring shelf batch:
-              </p>
-              <div className="space-y-1 pt-0.5">
-                {fefoBreakdown.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between bg-white px-2 py-1 rounded border border-purple-100 text-[10px]">
-                    <span className="font-semibold text-slate-800">
-                      {idx === 0 ? "👉 Pick 1st:" : "Pick 2nd:"} Batch {item.batchNo} ({item.expiryDate ? `Exp: ${item.expiryDate}` : "No Expiry"})
-                    </span>
-                    <span className="font-bold text-purple-700">
-                      -{item.take} {selectedProduct?.unit}
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    Add Products * <span className="text-[11px] font-normal text-slate-400">(2–3 letters, SKU, or Barcode)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowBrowseSelect(!showBrowseSelect)}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {showBrowseSelect ? "Hide list" : "Browse all"}
+                  </button>
+                </div>
+
+                {/* Search + Scan Bar */}
+                <div className="relative flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={productQuery}
+                      onChange={(e) => handleProductSearchChange(e.target.value)}
+                      onKeyDown={handleSearchKeyDown}
+                      placeholder="Type 'mag', SKU, or scan barcode..."
+                      className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={startCameraScanner}
+                    className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                      scannerOpen
+                        ? "bg-rose-50 border-rose-300 text-rose-700"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800"
+                    }`}
+                    title="Scan Barcode with Camera"
+                  >
+                    <ScanBarcode className="w-4 h-4" />
+                    <span>{scannerOpen ? "Stop" : "Scan"}</span>
+                  </button>
+                </div>
+
+                {/* Live Camera Barcode Scanner */}
+                {scannerOpen && (
+                  <div className="rounded-xl overflow-hidden border border-emerald-300 bg-slate-900 relative">
+                    <video ref={videoRef} className="w-full h-32 object-cover" muted playsInline />
+                    <div className="px-2.5 py-1 bg-slate-900/80 text-white text-[10px] flex items-center justify-between">
+                      <span>Point camera at product barcode</span>
+                      <button type="button" onClick={stopCameraScanner} className="text-rose-300 font-bold cursor-pointer">
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {scannerMsg && (
+                  <p className="text-[11px] text-amber-700 font-medium">{scannerMsg}</p>
+                )}
+
+                {/* Instant Search Results Dropdown (2+ chars) */}
+                {matchingProducts.length > 0 && (
+                  <div className="border border-emerald-200 rounded-xl bg-white shadow-md divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                    {matchingProducts.map((p) => {
+                      const activeBatches = normalizeBatches(p).filter((b) => Number(b.quantity) > 0);
+                      const earliestExp = activeBatches[0]?.expiryDate || p.expiryDate;
+                      const expInfo = getExpiryStatus(earliestExp);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => addProductToCart(p)}
+                          className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer ${
+                            expInfo.isExpired ? "bg-rose-50/70 hover:bg-rose-100/70" : "hover:bg-emerald-50"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 truncate flex items-center gap-1.5">
+                              <span className="truncate">{p.name}</span>
+                              {expInfo.isExpired && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold shrink-0">
+                                  EXPIRED
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Stock: {p.currentStock} {p.unit}
+                              {p.sku ? ` • SKU: ${p.sku}` : ""}
+                              {p.barcode ? ` • ${p.barcode}` : ""}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-bold text-emerald-700">{formatINR(p.sellingPrice)}</span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-0.5">
+                              <Plus className="w-3 h-3" /> Add
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {productQuery.trim().length >= 2 && matchingProducts.length === 0 && (
+                  <p className="text-[11px] text-slate-500 px-1">
+                    No product found matching "{productQuery.trim()}".
+                  </p>
+                )}
+
+                {/* Optional Browse-All Select */}
+                {showBrowseSelect && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const prod = products.find((p) => p.id === e.target.value);
+                      if (prod) addProductToCart(prod);
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium"
+                  >
+                    <option value="">-- Pick a product to add to bill --</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.currentStock} {p.unit} • ₹{p.sellingPrice})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {/* Multi-Item Cart List */}
+            {resolvedCart.length > 0 && (
+              <div className="space-y-1.5">
+                {hasExpiredItems && (
+                  <div className="px-2.5 py-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 flex items-center gap-2 text-[11px] font-bold">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>
+                      Expired batch flagged! Remove expired item(s) below before billing customer.
                     </span>
                   </div>
-                ))}
+                )}
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>Bill Items ({resolvedCart.length})</span>
+                  <span>{totalUnits} units</span>
+                </div>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                  {resolvedCart.map((item) => (
+                    <div
+                      key={item.product.id}
+                      className={`p-2 rounded-xl border space-y-1 ${
+                        item.isExpired
+                          ? "bg-rose-50/70 border-rose-300"
+                          : "bg-slate-50 border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-slate-800 truncate flex items-center gap-1.5">
+                            <span className="truncate">{item.product.name}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 flex items-center gap-1.5 flex-wrap">
+                            <span>{formatINR(item.sellingPrice)}/{item.product.unit} • Stock: {item.product.currentStock}</span>
+                            {item.isExpired && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold text-[9px]">
+                                🚫 {item.expiredBadge} — DO NOT SELL
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Qty Stepper */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.product.id, item.quantity - 1)}
+                            className="w-6 h-6 rounded-md bg-white border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.quantity}
+                            onChange={(e) =>
+                              updateCartQty(item.product.id, Math.max(1, parseInt(e.target.value, 10) || 1))
+                            }
+                            className="w-10 text-center py-0.5 text-xs font-bold bg-white border border-slate-200 rounded-md"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.product.id, item.quantity + 1)}
+                            className="w-6 h-6 rounded-md bg-white border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <div className="text-right shrink-0 min-w-[46px] font-bold text-emerald-700">
+                          {formatINR(item.lineTotal)}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.product.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Compact 1-Line FEFO & Stock Warning */}
+                      {item.fefoBreakdown.length > 0 && (
+                        <div
+                          className={`px-2 py-0.5 rounded-md text-[10px] flex items-center justify-between ${
+                            item.isExpired
+                              ? "bg-rose-100 text-rose-900 font-semibold"
+                              : "bg-purple-50 text-purple-800"
+                          }`}
+                        >
+                          <span className="truncate">
+                            <b className={item.isExpired ? "text-rose-700" : "text-purple-700"}>FEFO:</b>{" "}
+                            {item.fefoBreakdown
+                              .map((b) => `${b.batchNo}${b.expiryDate ? ` (${b.expiryDate})` : ""}`)
+                              .join(" → ")}
+                          </span>
+                          <span className={`font-bold shrink-0 ml-1 ${item.isExpired ? "text-rose-700" : "text-purple-700"}`}>
+                            -{item.quantity} {item.product.unit}
+                          </span>
+                        </div>
+                      )}
+                      {item.quantity > item.product.currentStock && (
+                        <p className="text-[10px] text-amber-700 font-medium">
+                          ⚠️ Exceeds stock ({item.product.currentStock} {item.product.unit})
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Local 500m Free Delivery vs Counter Pickup */}
-          {freeDeliveryEnabled && (
-            <div className="space-y-2">
-              <label className="block font-semibold text-slate-700">Order Type</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDeliveryType("counter")}
-                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    deliveryType === "counter"
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  🏪 Counter Pickup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeliveryType("home_delivery")}
-                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    deliveryType === "home_delivery"
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  🚲 {freeDeliveryRadius}m Delivery (₹0)
-                </button>
-              </div>
-
-              {totalAmount >= freeDeliveryMin ? (
-                <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
-                  ✅ Free {freeDeliveryRadius}m Delivery Unlocked (Bill ≥ ₹{freeDeliveryMin}, ₹0 extra charge)
+            {/* Order Type + 500m Delivery Status (Compact) */}
+            {freeDeliveryEnabled && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">Order Type</label>
+                  {totalAmount >= freeDeliveryMin ? (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      ✓ Free {freeDeliveryRadius}m Unlocked
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                      +₹{Math.max(0, freeDeliveryMin - totalAmount)} for Free {freeDeliveryRadius}m
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
-                  Add ₹{Math.max(0, freeDeliveryMin - totalAmount)} more to unlock Free {freeDeliveryRadius}m Delivery
-                </div>
-              )}
-
-              {deliveryType === "home_delivery" && (
-                <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={deliveryNote}
-                    onChange={(e) => setDeliveryNote(e.target.value)}
-                    placeholder="House / Flat / Gali (within 500m)"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <input
-                    type="text"
-                    value={deliveryLandmark}
-                    onChange={(e) => setDeliveryLandmark(e.target.value)}
-                    placeholder="Landmark for Delivery Boy (e.g. Near Shiv Mandir / Gate)"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Optional Customer CRM Picker */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label className="block font-semibold text-slate-700">
-                Customer (Optional — for CRM / Khata)
-              </label>
-              <div className="flex items-center gap-2">
-                {customers.length === 0 && onLoadSampleCustomers && !addingNewCust && (
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={onLoadSampleCustomers}
-                    className="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
+                    onClick={() => setDeliveryType("counter")}
+                    className={`py-1.5 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      deliveryType === "counter"
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
                   >
-                    ⚡ Load Sample Customers
+                    🏪 Counter Pickup
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingNewCust(!addingNewCust);
-                    setSelectedCustomerId("");
-                  }}
-                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
-                >
-                  {addingNewCust ? "Choose existing" : "+ New Customer"}
-                </button>
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryType("home_delivery")}
+                    className={`py-1.5 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      deliveryType === "home_delivery"
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    🚲 {freeDeliveryRadius}m Delivery (₹0)
+                  </button>
+                </div>
 
-            {addingNewCust ? (
-              <div className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {deliveryType === "home_delivery" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                    <input
+                      type="text"
+                      value={deliveryNote}
+                      onChange={(e) => setDeliveryNote(e.target.value)}
+                      placeholder="House / Flat / Gali"
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <input
+                      type="text"
+                      value={deliveryLandmark}
+                      onChange={(e) => setDeliveryLandmark(e.target.value)}
+                      placeholder="Landmark (Near Mandir/Gate)"
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Customer CRM Link (Compact Side-by-Side) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-semibold text-slate-700">Customer (CRM / Khata)</label>
+                <div className="flex items-center gap-2">
+                  {customers.length === 0 && onLoadSampleCustomers && !addingNewCust && (
+                    <button
+                      type="button"
+                      onClick={onLoadSampleCustomers}
+                      className="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
+                    >
+                      ⚡ Sample
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingNewCust(!addingNewCust);
+                      setSelectedCustomerId("");
+                    }}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    {addingNewCust ? "Choose existing" : "+ New Customer"}
+                  </button>
+                </div>
+              </div>
+
+              {addingNewCust ? (
+                <div className="grid grid-cols-2 gap-1.5">
                   <input
                     type="tel"
                     value={newCustPhone}
                     onChange={(e) => setNewCustPhone(e.target.value)}
                     placeholder="Phone (Unique ID) *"
-                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                   <input
                     type="text"
                     value={newCustName}
                     onChange={(e) => setNewCustName(e.target.value)}
                     placeholder="Customer Name *"
-                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={newCustAddress}
                     onChange={(e) => setNewCustAddress(e.target.value)}
                     placeholder="House / Flat / Gali"
-                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                   <input
                     type="text"
                     value={newCustLandmark}
                     onChange={(e) => setNewCustLandmark(e.target.value)}
-                    placeholder="Landmark (Near Mandir/Park)"
-                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    placeholder="Landmark"
+                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {customers.length > 0 && (
-                  <input
-                    type="text"
-                    value={customerLookup}
-                    onChange={(e) => {
-                      const q = e.target.value;
-                      setCustomerLookup(q);
-                      const digits = q.replace(/\D/g, "");
-                      if (digits.length >= 4) {
-                        const exactOrFirst = customers.find((c) =>
-                          (c.phone || "").replace(/\D/g, "").includes(digits)
-                        );
-                        if (exactOrFirst) {
-                          setSelectedCustomerId(exactOrFirst.id);
-                          if (exactOrFirst.address) setDeliveryNote(exactOrFirst.address);
-                          if (exactOrFirst.landmark) setDeliveryLandmark(exactOrFirst.landmark);
+              ) : (
+                <div className={customers.length > 0 ? "grid grid-cols-1 sm:grid-cols-2 gap-1.5" : ""}>
+                  {customers.length > 0 && (
+                    <input
+                      type="text"
+                      value={customerLookup}
+                      onChange={(e) => {
+                        const q = e.target.value;
+                        setCustomerLookup(q);
+                        const digits = q.replace(/\D/g, "");
+                        if (digits.length >= 4) {
+                          const exactOrFirst = customers.find((c) =>
+                            (c.phone || "").replace(/\D/g, "").includes(digits)
+                          );
+                          if (exactOrFirst) {
+                            setSelectedCustomerId(exactOrFirst.id);
+                            if (exactOrFirst.address) setDeliveryNote(exactOrFirst.address);
+                            if (exactOrFirst.landmark) setDeliveryLandmark(exactOrFirst.landmark);
+                          }
                         }
+                      }}
+                      placeholder="🔍 Phone or name..."
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
+                    />
+                  )}
+                  <select
+                    value={selectedCustomerId}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      setSelectedCustomerId(cid);
+                      const found = customers.find((c) => c.id === cid);
+                      if (found) {
+                        if (found.address) setDeliveryNote(found.address);
+                        if (found.landmark) setDeliveryLandmark(found.landmark);
                       }
                     }}
-                    placeholder="🔍 Find customer by phone number or name..."
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
-                  />
-                )}
-                <select
-                  value={selectedCustomerId}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    setSelectedCustomerId(cid);
-                    const found = customers.find((c) => c.id === cid);
-                    if (found) {
-                      if (found.address) setDeliveryNote(found.address);
-                      if (found.landmark) setDeliveryLandmark(found.landmark);
-                    }
-                  }}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
-                >
-                  <option value="">
-                    {customers.length === 0
-                      ? "Walk-in Customer (No saved customers yet)"
-                      : "Walk-in Customer (No CRM link)"}
-                  </option>
-                  {customers
-                    .filter((c) => {
-                      if (!customerLookup.trim()) return true;
-                      const q = customerLookup.trim().toLowerCase();
-                      return (
-                        c.name.toLowerCase().includes(q) ||
-                        (c.phone || "").toLowerCase().includes(q)
-                      );
-                    })
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} {c.rating >= 5 ? "⭐ Hero" : ""} {c.phone ? `(${c.phone})` : ""}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {/* Payment Mode (Required - No Default) */}
-          <div className="space-y-2.5">
-            <label className="block font-semibold text-slate-700">
-              Payment Method * <span className="text-[11px] font-normal text-slate-500">(Pick one)</span>
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {["UPI", "Cash", "Khata"].map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    setPaymentMode(mode);
-                    setError("");
-                    if (mode !== "Cash") setCashReceived("");
-                  }}
-                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                    paymentMode === mode
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs ring-1 ring-emerald-500/30"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {mode === "UPI" && "📱 UPI / QR"}
-                  {mode === "Cash" && "💵 Cash"}
-                  {mode === "Khata" && "📒 Khata (Udhar)"}
-                </button>
-              ))}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
+                  >
+                    <option value="">Walk-in Customer</option>
+                    {customers
+                      .filter((c) => {
+                        if (!customerLookup.trim()) return true;
+                        const q = customerLookup.trim().toLowerCase();
+                        return (
+                          c.name.toLowerCase().includes(q) ||
+                          (c.phone || "").toLowerCase().includes(q)
+                        );
+                      })
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} {c.rating >= 5 ? "⭐" : ""} {c.phone ? `(${c.phone})` : ""}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
             </div>
 
-            {/* Cash Received & Change Return Calculator */}
-            {paymentMode === "Cash" && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-bold text-slate-700">
-                    Cash Given by Customer (₹)
-                  </label>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { label: "Exact", val: totalAmount },
-                      { label: "₹100", val: 100 },
-                      { label: "₹200", val: 200 },
-                      { label: "₹500", val: 500 },
-                      { label: "₹2000", val: 2000 },
-                    ].map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => setCashReceived(String(chip.val))}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
-                          Number(cashReceived) === chip.val
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
+            {/* Payment Mode (Required - No Default) */}
+            <div className="space-y-2">
+              <label className="block font-semibold text-slate-700">
+                Payment Method * <span className="text-[11px] font-normal text-slate-400">(Pick one)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {["UPI", "Cash", "Khata"].map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setPaymentMode(mode);
+                      setError("");
+                      if (mode !== "Cash") setCashReceived("");
+                    }}
+                    className={`py-2 px-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      paymentMode === mode
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/30"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {mode === "UPI" && "📱 UPI / QR"}
+                    {mode === "Cash" && "💵 Cash"}
+                    {mode === "Khata" && "📒 Khata"}
+                  </button>
+                ))}
+              </div>
+
+              {/* Cash Received & Change Return Calculator */}
+              {paymentMode === "Cash" && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-700">Cash Given (₹)</span>
+                    <div className="flex gap-1">
+                      {[
+                        { label: "Exact", val: totalAmount },
+                        { label: "₹100", val: 100 },
+                        { label: "₹200", val: 200 },
+                        { label: "₹500", val: 500 },
+                        { label: "₹2000", val: 2000 },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => setCashReceived(String(chip.val))}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                            Number(cashReceived) === chip.val
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={cashReceived}
+                      onChange={(e) => setCashReceived(e.target.value)}
+                      placeholder="Note e.g. 500"
+                      className="w-32 px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
+                    />
+                    {cashReceived !== "" && Number(cashReceived) >= totalAmount && (
+                      <div className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-emerald-900">Return:</span>
+                        <span className="text-sm font-black text-emerald-800">
+                          {formatINR(Number(cashReceived) - totalAmount)}
+                        </span>
+                      </div>
+                    )}
+                    {cashReceived !== "" && Number(cashReceived) > 0 && Number(cashReceived) < totalAmount && (
+                      <div className="flex-1 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-amber-900">Short:</span>
+                        <span className="text-xs font-black text-amber-800">
+                          {formatINR(totalAmount - Number(cashReceived))}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
+              )}
+            </div>
 
-                <input
-                  type="number"
-                  min="0"
-                  value={cashReceived}
-                  onChange={(e) => setCashReceived(e.target.value)}
-                  placeholder={`Enter cash note (e.g. 500 for ₹${totalAmount} bill)`}
-                  className="w-full px-3 py-2 text-sm font-bold bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500"
-                />
+            {error && <p className="text-rose-600 font-semibold text-[11px]">{error}</p>}
+          </div>
 
-                {cashReceived !== "" && Number(cashReceived) >= totalAmount && (
-                  <div className="p-2.5 rounded-xl bg-emerald-100/80 border border-emerald-300 flex items-center justify-between">
-                    <span className="text-xs font-bold text-emerald-950">
-                      💵 Return Change to Customer:
-                    </span>
-                    <span className="text-base font-black text-emerald-800">
-                      {formatINR(Number(cashReceived) - totalAmount)}
-                    </span>
-                  </div>
-                )}
-
-                {cashReceived !== "" && Number(cashReceived) > 0 && Number(cashReceived) < totalAmount && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-900">
-                      ⚠️ Cash Short By:
-                    </span>
-                    <span className="text-sm font-black text-amber-800">
-                      {formatINR(totalAmount - Number(cashReceived))}
-                    </span>
-                  </div>
-                )}
+          {/* Sticky Bottom Bill & Action Bar */}
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Total Bill {resolvedCart.length > 0 ? `(${resolvedCart.length} item${resolvedCart.length > 1 ? "s" : ""})` : ""}
               </div>
-            )}
-          </div>
-
-          {/* Total calculation bar */}
-          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-900">Total Customer Bill:</span>
-            <span className="text-base font-bold text-emerald-800">
-              {formatINR(totalAmount)}
-            </span>
-          </div>
-
-          {error && <p className="text-rose-600 font-medium text-[11px]">{error}</p>}
-
-          {/* Actions */}
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer"
-            >
-              Record &amp; Deduct Stock
-            </button>
+              <div className="text-lg font-black text-emerald-700 leading-tight">
+                {formatINR(totalAmount)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-2 rounded-xl text-xs text-slate-600 hover:bg-slate-200/60 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+              >
+                Record Sale
+              </button>
+            </div>
           </div>
         </form>
       </div>

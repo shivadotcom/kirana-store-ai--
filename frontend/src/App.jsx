@@ -430,32 +430,63 @@ export default function App() {
       if (user && updatedCustObj) syncCustomer(user.uid, updatedCustObj).catch(console.error);
     }
 
-    const newSale = {
-      ...cleanSaleData,
+    // Normalize multi-item cart or single-item sale payload
+    const saleItems =
+      Array.isArray(cleanSaleData.items) && cleanSaleData.items.length > 0
+        ? cleanSaleData.items
+        : [
+            {
+              productId: cleanSaleData.productId,
+              productName: cleanSaleData.productName,
+              quantity: cleanSaleData.quantity,
+              sellingPrice: cleanSaleData.sellingPrice,
+              totalAmount: cleanSaleData.totalAmount,
+            },
+          ];
+
+    const billGroupId = `bill-${Date.now()}`;
+    const { items: _omitItems, ...sharedBillFields } = cleanSaleData;
+    const newSalesEntries = saleItems.map((item, idx) => ({
+      ...sharedBillFields,
+      productId: item.productId,
+      productName: item.productName,
+      quantity: item.quantity,
+      sellingPrice: item.sellingPrice,
+      totalAmount: item.totalAmount,
+      billGroupId,
       customerId: resolvedCustomerId,
       customerName: resolvedCustomerName,
-      id: `sale-${Date.now()}`,
-    };
-    const updatedSales = [newSale, ...sales];
+      id: `sale-${Date.now()}-${idx}`,
+    }));
+
+    const updatedSales = [...newSalesEntries, ...sales];
     setSales(updatedSales);
     saveSales(updatedSales);
 
-    // Auto decrement currentStock via FEFO (First Expired, First Out)
+    // Auto decrement currentStock via FEFO (First Expired, First Out) for all items in bill
     let fefoDeductionLog = [];
-    const updatedProducts = products.map((p) => {
-      if (p.id === saleData.productId) {
-        const fefoRes = deductStockFefo(p, saleData.quantity);
-        fefoDeductionLog = fefoRes.deductionLog;
-        return fefoRes.updatedProduct;
-      }
-      return p;
+    const changedProductIds = new Set();
+    let updatedProducts = [...products];
+
+    saleItems.forEach((item) => {
+      updatedProducts = updatedProducts.map((p) => {
+        if (p.id === item.productId) {
+          const fefoRes = deductStockFefo(p, item.quantity);
+          fefoDeductionLog = [...fefoDeductionLog, ...fefoRes.deductionLog];
+          changedProductIds.add(p.id);
+          return fefoRes.updatedProduct;
+        }
+        return p;
+      });
     });
+
     setProducts(updatedProducts);
     saveProducts(updatedProducts);
     if (user) {
-      syncSale(user.uid, newSale).catch(console.error);
-      const changedProd = updatedProducts.find((p) => p.id === saleData.productId);
-      if (changedProd) syncProduct(user.uid, changedProd).catch(console.error);
+      newSalesEntries.forEach((s) => syncSale(user.uid, s).catch(console.error));
+      updatedProducts
+        .filter((p) => changedProductIds.has(p.id))
+        .forEach((changedProd) => syncProduct(user.uid, changedProd).catch(console.error));
     }
 
     // Gamification: Award XP per sale, evaluate daily milestones (5, 10, 20, 50) & revenue growth
@@ -477,13 +508,16 @@ export default function App() {
     setGamification(gameUpdated);
     if (user) syncGamificationCloud(user.uid, gameUpdated).catch(console.error);
 
-    if (fefoDeductionLog.length > 0) {
+    if (saleItems.length > 1) {
+      const totalUnits = saleItems.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0);
+      showToast(`Logged ${saleItems.length} items (${totalUnits} units • ₹${cleanSaleData.totalAmount}) via FEFO!`);
+    } else if (fefoDeductionLog.length > 0) {
       const details = fefoDeductionLog
         .map((b) => `${b.deductedQty} from ${b.batchNo} (Exp: ${b.expiryDate || "N/A"})`)
         .join(", ");
-      showToast(`FEFO Picked: Sold ${saleData.quantity} units (${details})`);
+      showToast(`FEFO Picked: Sold ${saleItems[0].quantity} units (${details})`);
     } else {
-      showToast(`Logged sale: ${saleData.quantity} units of "${saleData.productName}"`);
+      showToast(`Logged sale: ${saleItems[0].quantity} units of "${saleItems[0].productName}"`);
     }
 
     if (gameEvents && gameEvents.length > 0) {
