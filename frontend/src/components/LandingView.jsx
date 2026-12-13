@@ -37,10 +37,20 @@ Please confirm wholesale rate & delivery time. Thank you!`;
 
 const FEATURES = [
   {
+    icon: TrendingUp,
+    color: "bg-teal-50 text-teal-600",
+    title: "2-Tap Smartphone POS Billing",
+    desc: "Record customer sales in 2 seconds with Cash, UPI, or Credit. Stock updates automatically.",
+    snippet: {
+      label: "Bill #104 • ₹145 (UPI) • Stock auto-updated ✓",
+      style: "bg-teal-50 text-teal-800 border-teal-200",
+    },
+  },
+  {
     icon: BrainCircuit,
     color: "bg-emerald-50 text-emerald-600",
     title: "AI Restock Predictor",
-    desc: "Know exact days of stock left and reorder quantities from your real daily sales.",
+    desc: "Know exact days of stock left and reorder quantities from your real daily POS sales.",
     snippet: {
       label: "Maggi 70g • 2.1 days left → Order 48 pkts",
       style: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -50,7 +60,7 @@ const FEATURES = [
     icon: Clock,
     color: "bg-amber-50 text-amber-600",
     title: "FEFO & Expiry Clearance",
-    desc: "Auto-pick earliest-expiring batches first and clear Milk & Bread before spoilage.",
+    desc: "Auto-pick earliest-expiring batches on every POS sale and clear Milk & Bread early.",
     snippet: {
       label: "FEFO Pick: LOT-M24A • Exp: 2 days",
       style: "bg-amber-50 text-amber-800 border-amber-200",
@@ -67,16 +77,6 @@ const FEATURES = [
     },
   },
   {
-    icon: TrendingUp,
-    color: "bg-teal-50 text-teal-600",
-    title: "Fast Sales & CSV Import",
-    desc: "Log counter sales in seconds or upload past CSV bills for instant demand trends.",
-    snippet: {
-      label: "Today: ₹10,007 • ↑ 26% vs yesterday",
-      style: "bg-teal-50 text-teal-800 border-teal-200",
-    },
-  },
-  {
     icon: Languages,
     color: "bg-purple-50 text-purple-600",
     title: "14+ Indian Languages",
@@ -89,8 +89,8 @@ const FEATURES = [
   {
     icon: Trophy,
     color: "bg-orange-50 text-orange-600",
-    title: "Gamified XP & Streaks",
-    desc: "Earn daily login streaks and sales badges from Naya Dukandaar to Kirana Legend.",
+    title: "Gamified XP & Daily Streaks",
+    desc: "Earn daily login streaks and POS sales milestones from Naya Dukandaar to Kirana Legend.",
     snippet: {
       label: "🔥 7-Day Streak • +75 Bonus XP",
       style: "bg-orange-50 text-orange-800 border-orange-200",
@@ -279,29 +279,29 @@ export default function LandingView({
                 <Sparkles className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span>
                   {isHindi
-                    ? "भारतीय किराना और जनरल स्टोर्स के लिए"
-                    : "Built for Indian Kirana & General Stores"}
+                    ? "भारतीय किराना स्टोर्स के लिए पूरा स्मार्टफोन POS + स्टॉक सिस्टम"
+                    : "Complete Smartphone POS + Smart Inventory for Indian Kirana"}
                 </span>
               </div>
 
               <h1 className="text-[28px] sm:text-4xl lg:text-5xl font-black text-slate-900 tracking-tight leading-[1.15]">
                 {isHindi ? (
                   <>
-                    जरूरी सामान कभी खत्म न हो।{" "}
-                    <span className="text-emerald-700">एक्सपायरी नुकसान शून्य।</span>
+                    फोन से चलाएं पूरा किराना POS।{" "}
+                    <span className="text-emerald-700">स्टॉक और मुनाफा अपने हाथ में।</span>
                   </>
                 ) : (
                   <>
-                    Never Run Out of Best-Sellers.{" "}
-                    <span className="text-emerald-700">Zero Expiry Loss.</span>
+                    Run Your Kirana POS on Your Phone.{" "}
+                    <span className="text-emerald-700">Zero Stockouts. Zero Expiry Loss.</span>
                   </>
                 )}
               </h1>
 
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
                 {isHindi
-                  ? "स्टॉक खत्म होने से पहले जानें क्या मंगाना है, दूध-ब्रेड एक्सपायर होने से पहले बेचें, और एक टैप में WhatsApp ऑर्डर भेजें।"
-                  : "Know what to reorder before stock runs out, clear near-expiry milk and bread early, and send WhatsApp orders in one tap."}
+                  ? "2 सेकंड में ग्राहक का बिल बनाएं (Cash/UPI), स्टॉक अपने-आप अपडेट करें, और 1 टैप में WhatsApp पर सप्लायर को ऑर्डर भेजें—बिना PC के।"
+                  : "Bill customers in 2 taps (Cash & UPI), auto-deduct stock with FEFO expiry tracking, and send WhatsApp restock orders—no PC required."}
               </p>
 
               {/* Thumb-Friendly Full-Width CTAs on Mobile */}
@@ -432,11 +432,11 @@ export default function LandingView({
               Everything Your Kirana Needs
             </span>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
-              Smart Inventory Without Complex Software
+              Full Kirana POS + AI Restocking in One App
             </h2>
             <p className="text-sm text-slate-600 mt-2">
-              Built so any shopkeeper or staff member can manage stock and order from suppliers in
-              minutes.
+              Start billing from your phone in 30 seconds—no computer, barcode gun, or accounting
+              knowledge needed.
             </p>
           </div>
 
@@ -488,18 +488,18 @@ export default function LandingView({
             {[
               {
                 step: "01",
-                title: "Create Your Store Account",
-                desc: "Sign up with Email, Phone OTP, or Google. Your shop gets its own private cloud database.",
+                title: "30-Second Store Setup",
+                desc: "Sign up with Phone OTP, Google, or Email and load the Top 18 Indian Kirana items in 1 click.",
               },
               {
                 step: "02",
-                title: "Add Stock & Record Sales",
-                desc: "Add items with expiry dates and safety buffers, or upload your past CSV sales.",
+                title: "Bill Customers in 2 Taps",
+                desc: "Use the phone POS button (+ Sale) to record Cash or UPI sales—stock & FEFO batches update automatically.",
               },
               {
                 step: "03",
                 title: "Reorder on Time via WhatsApp",
-                desc: "Follow AI reorder alerts and send 1-click WhatsApp POs before stock hits zero.",
+                desc: "Follow AI reorder alerts and send 1-click WhatsApp POs before best-sellers hit zero.",
               },
             ].map((item) => (
               <div

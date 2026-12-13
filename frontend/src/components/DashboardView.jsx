@@ -24,6 +24,7 @@ export default function DashboardView({
   onOpenAddProduct,
   onOpenClearanceRadar,
   onMarkAsOrdered,
+  onLoadStarterPack,
   hinglishMode,
   t = (key) => key,
 }) {
@@ -117,15 +118,60 @@ export default function DashboardView({
     : "Amul Taaza Toned Milk (Expires in 14 days), Hathiram's Nagpur Aloo Bhujia (Exp: 12 days), Britannia 100% Whole Wheat Bread (Expires in 24 days), Amul Masti Spiced Buttermilk (Exp: 7 days)";
 
   // Dynamic counts for stock health
-  const totalCount = totalProducts || 18;
-  const criticalItemsCount = healthBreakdown?.critical ? (healthBreakdown.critical + (healthBreakdown.outOfStock || 0)) : 6;
-  const reorderNeededCount = healthBreakdown?.reorderNeeded || 5;
-  const reorderSoonCount = healthBreakdown?.reorderSoon || 6;
-  const healthyCount = healthBreakdown?.healthy || 1;
+  const totalCount = totalProducts || 0;
+  const criticalItemsCount = (healthBreakdown?.critical || 0) + (healthBreakdown?.outOfStock || 0);
+  const reorderNeededCount = healthBreakdown?.reorderNeeded || 0;
+  const reorderSoonCount = healthBreakdown?.reorderSoon || 0;
+  const healthyCount = healthBreakdown?.healthy || 0;
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* 0. 30-SECOND QUICK START ONBOARDING (Shown when a new store has 0 products) */}
+      {totalCount === 0 && (
+        <div className="rounded-3xl bg-gradient-to-br from-[#0d1527] via-slate-900 to-emerald-950 text-white p-5 sm:p-6 shadow-xl border border-slate-800">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                ⚡ 30-Second Kirana Setup
+              </span>
+              <h2 className="text-lg sm:text-2xl font-black tracking-tight">
+                Welcome to Your Kirana POS &amp; Stock Dashboard!
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Start billing customers right away: load our Top 18 Indian Kirana items in 1 click
+                (Parle-G, Amul Milk, Maggi, Tata Salt, Fortune Oil, Rice, Sugar) or add your own
+                first item.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2.5 shrink-0">
+              {onLoadStarterPack && (
+                <button
+                  onClick={onLoadStarterPack}
+                  className="min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition-all cursor-pointer"
+                >
+                  ⚡ Load Top 18 Kirana Items (1-Click)
+                </button>
+              )}
+              <button
+                onClick={onOpenAddProduct}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
+              >
+                + Add Your First Item
+              </button>
+              <button
+                onClick={() => setActiveTab("sales")}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 font-semibold text-xs sm:text-sm transition-all cursor-pointer"
+              >
+                Import CSV
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1. MINT GREEN DELIVERY RISK BANNER */}
+      {productsAtDeliveryRiskCount > 0 && (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#d1fae5] via-[#e6fbf2] to-[#ecfdf5] border border-emerald-200/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 z-10">
@@ -196,8 +242,10 @@ export default function DashboardView({
           </div>
         </div>
       </div>
+      )}
 
       {/* 2. WARM AMBER EXPIRING SOON BANNER */}
+      {productsExpiringSoonCount > 0 && (
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#fef3c7] via-[#fef9c3] to-[#fffbeb] border border-amber-200/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 z-10">
@@ -256,6 +304,7 @@ export default function DashboardView({
           </div>
         </div>
       </div>
+      )}
 
       {/* 3. ROW OF 6 METRIC KPI CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
@@ -268,10 +317,10 @@ export default function DashboardView({
             </div>
           </div>
           <div className="text-2xl font-black text-slate-900 leading-none">
-            {totalProducts || 18}
+            {totalProducts || 0}
           </div>
           <div className="text-[11px] font-semibold text-emerald-600 mt-2 flex items-center gap-0.5">
-            <span>↑ 2 added this week</span>
+            <span>{totalProducts > 0 ? "Active in store" : "Add items to start"}</span>
           </div>
         </div>
 
@@ -284,7 +333,7 @@ export default function DashboardView({
             </div>
           </div>
           <div className="text-2xl font-black text-rose-600 leading-none">
-            {productsRunningLow !== undefined ? productsRunningLow : 6}
+            {productsRunningLow || 0}
           </div>
           <div className="text-[11px] font-semibold text-rose-500 mt-2">
             ≤ 2 days stock left
@@ -300,7 +349,7 @@ export default function DashboardView({
             </div>
           </div>
           <div className="text-2xl font-black text-amber-600 leading-none">
-            {productsNeedingRestock !== undefined ? productsNeedingRestock : 14}
+            {productsNeedingRestock || 0}
           </div>
           <div className="text-[11px] font-semibold text-amber-600 mt-2">
             Below reorder point
@@ -316,10 +365,10 @@ export default function DashboardView({
             </div>
           </div>
           <div className="text-2xl font-black text-slate-900 leading-none truncate">
-            {formatINR(totalInventoryValue || 27536)}
+            {formatINR(totalInventoryValue || 0)}
           </div>
           <div className="text-[11px] font-semibold text-emerald-600 mt-2 flex items-center gap-0.5">
-            <span>↑ 12% vs last week</span>
+            <span>At purchase price</span>
           </div>
         </div>
 
@@ -332,7 +381,7 @@ export default function DashboardView({
             </div>
           </div>
           <div className="text-2xl font-black text-purple-700 leading-none">
-            {productsAtDeliveryRiskCount !== undefined ? productsAtDeliveryRiskCount : 7}
+            {productsAtDeliveryRiskCount || 0}
           </div>
           <div className="text-[11px] font-semibold text-purple-600 mt-2">
             Stock &lt; lead demand
@@ -342,16 +391,16 @@ export default function DashboardView({
         {/* Card 6: Today's Sales */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all">
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-xs font-bold truncate">Today's Sales</span>
+            <span className="text-xs font-bold truncate">Today&apos;s Sales</span>
             <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-black text-slate-900 leading-none truncate">
-            {formatINR(todayRevenue || 10007)}
+            {formatINR(todayRevenue || 0)}
           </div>
           <div className="text-[11px] font-semibold text-emerald-600 mt-2 flex items-center gap-0.5">
-            <span>↑ 26% vs yesterday</span>
+            <span>{todayUnitsSold || 0} units sold today</span>
           </div>
         </div>
       </div>

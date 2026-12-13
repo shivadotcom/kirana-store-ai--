@@ -55,6 +55,7 @@ import { getStoredLanguage, saveStoredLanguage, getTranslation } from "./utils/i
 import { CheckCircle2, AlertCircle, Info, Sparkles, Store } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
+import { INITIAL_PRODUCTS } from "./data/initialData";
 import AuthView from "./components/AuthView";
 import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
@@ -519,6 +520,22 @@ export default function App() {
     showToast("Supplier removed.", "info");
   };
 
+  // Quick 1-Click Starter Kirana Pack for New Stores (preserves store profile & suppliers)
+  const handleLoadStarterPack = () => {
+    setProducts(INITIAL_PRODUCTS);
+    saveProducts(INITIAL_PRODUCTS);
+    if (user) {
+      seedSampleStoreCloud(user.uid, {
+        products: INITIAL_PRODUCTS,
+        sales,
+        orders,
+        profile,
+        suppliers,
+      }).catch(console.error);
+    }
+    showToast(`Loaded ${INITIAL_PRODUCTS.length} popular Indian kirana items! Ready for POS billing.`);
+  };
+
   // Reset to Realistic Sample Dataset
   const handleResetSampleData = () => {
     if (window.confirm("Reset all data back to the realistic sample kirana store dataset?")) {
@@ -662,6 +679,7 @@ export default function App() {
                 setIsProductModalOpen(true);
               }}
               onMarkAsOrdered={handleMarkAsOrdered}
+              onLoadStarterPack={handleLoadStarterPack}
               hinglishMode={hinglishMode}
               t={t}
             />
