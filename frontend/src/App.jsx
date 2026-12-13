@@ -56,7 +56,7 @@ import { getStoredLanguage, saveStoredLanguage, getTranslation } from "./utils/i
 import { CheckCircle2, AlertCircle, Info, Sparkles, Store } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
-import { INITIAL_PRODUCTS } from "./data/initialData";
+import { INITIAL_PRODUCTS, INITIAL_CUSTOMERS } from "./data/initialData";
 import AuthView from "./components/AuthView";
 import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
@@ -495,6 +495,130 @@ export default function App() {
     showToast("Sales entry deleted.", "info");
   };
 
+  // Owner-PIN Protected Edit Sale (adjusts stock & customer CRM difference)
+  const handleEditSale = (saleId, updates) => {
+    const oldSale = sales.find((s) => s.id === saleId);
+    if (!oldSale || oldSale.voided) return;
+
+    const editedSale = {
+      ...oldSale,
+      ...updates,
+      editedAt: new Date().toISOString(),
+    };
+
+    const updatedSales = sales.map((s) => (s.id === saleId ? editedSale : s));
+    setSales(updatedSales);
+    saveSales(updatedSales);
+    if (user) syncSale(user.uid, editedSale).catch(console.error);
+
+    // Adjust product stock by quantity difference
+    const qtyDiff = (Number(oldSale.quantity) || 0) - (Number(editedSale.quantity) || 0);
+    if (qtyDiff !== 0) {
+      let changedProd = null;
+      const updatedProducts = products.map((p) => {
+        if (p.id === oldSale.productId) {
+          changedProd = { ...p, currentStock: Math.max(0, (Number(p.currentStock) || 0) + qtyDiff) };
+          return changedProd;
+        }
+        return p;
+      });
+      setProducts(updatedProducts);
+      saveProducts(updatedProducts);
+      if (user && changedProd) {
+        syncProduct(user.uid, changedProd).catch(console.error);
+        syncPublicStorefront(user.uid, profile, updatedProducts).catch(console.error);
+      }
+    }
+
+    // Adjust linked customer CRM spend/Khata if applicable
+    if (oldSale.customerId) {
+      const oldAmt = Number(oldSale.totalAmount) || 0;
+      const newAmt = Number(editedSale.totalAmount) || 0;
+      const oldKhata = oldSale.paymentMode === "Khata" ? oldAmt : 0;
+      const newKhata = editedSale.paymentMode === "Khata" ? newAmt : 0;
+      let updatedCust = null;
+      const updatedCusts = customers.map((c) => {
+        if (c.id === oldSale.customerId) {
+          updatedCust = {
+            ...c,
+            totalSpend: Math.max(0, (Number(c.totalSpend) || 0) + (newAmt - oldAmt)),
+            khataBalance: Math.max(0, (Number(c.khataBalance) || 0) + (newKhata - oldKhata)),
+          };
+          return updatedCust;
+        }
+        return c;
+      });
+      setCustomers(updatedCusts);
+      saveCustomers(updatedCusts);
+      if (user && updatedCust) syncCustomer(user.uid, updatedCust).catch(console.error);
+    }
+
+    showToast(`Updated bill for "${editedSale.productName}" (Audit logged).`);
+  };
+
+  // Owner-PIN Protected Void Sale (keeps audit trail, restores stock, reverses customer spend/Khata)
+  const handleVoidSale = (saleId, voidReason) => {
+    const oldSale = sales.find((s) => s.id === saleId);
+    if (!oldSale || oldSale.voided) return;
+
+    const voidedSale = {
+      ...oldSale,
+      voided: true,
+      voidReason,
+      voidedAt: new Date().toISOString(),
+    };
+
+    const updatedSales = sales.map((s) => (s.id === saleId ? voidedSale : s));
+    setSales(updatedSales);
+    saveSales(updatedSales);
+    if (user) syncSale(user.uid, voidedSale).catch(console.error);
+
+    // Restore stock back to shelf
+    let restoredProd = null;
+    const updatedProducts = products.map((p) => {
+      if (p.id === oldSale.productId) {
+        restoredProd = {
+          ...p,
+          currentStock: (Number(p.currentStock) || 0) + (Number(oldSale.quantity) || 0),
+        };
+        return restoredProd;
+      }
+      return p;
+    });
+    setProducts(updatedProducts);
+    saveProducts(updatedProducts);
+    if (user && restoredProd) {
+      syncProduct(user.uid, restoredProd).catch(console.error);
+      syncPublicStorefront(user.uid, profile, updatedProducts).catch(console.error);
+    }
+
+    // Reverse linked customer CRM spend/Khata
+    if (oldSale.customerId) {
+      const oldAmt = Number(oldSale.totalAmount) || 0;
+      let updatedCust = null;
+      const updatedCusts = customers.map((c) => {
+        if (c.id === oldSale.customerId) {
+          updatedCust = {
+            ...c,
+            totalOrders: Math.max(0, (Number(c.totalOrders) || 0) - 1),
+            totalSpend: Math.max(0, (Number(c.totalSpend) || 0) - oldAmt),
+            khataBalance:
+              oldSale.paymentMode === "Khata"
+                ? Math.max(0, (Number(c.khataBalance) || 0) - oldAmt)
+                : c.khataBalance || 0,
+          };
+          return updatedCust;
+        }
+        return c;
+      });
+      setCustomers(updatedCusts);
+      saveCustomers(updatedCusts);
+      if (user && updatedCust) syncCustomer(user.uid, updatedCust).catch(console.error);
+    }
+
+    showToast(`Voided bill & restored +${oldSale.quantity} units to stock.`, "info");
+  };
+
   // Mark Product as Ordered (in-transit)
   const handleMarkAsOrdered = (productId, quantity) => {
     const prod = products.find((p) => p.id === productId);
@@ -629,10 +753,27 @@ export default function App() {
     showToast(`Marked Khata as paid for "${settledObj?.name || "Customer"}"!`);
   };
 
+  // Load 5 Sample Neighborhood Customers into CRM
+  const handleLoadSampleCustomers = () => {
+    setCustomers(INITIAL_CUSTOMERS);
+    saveCustomers(INITIAL_CUSTOMERS);
+    if (user) {
+      INITIAL_CUSTOMERS.forEach((c) => syncCustomer(user.uid, c).catch(console.error));
+    }
+    showToast(`Loaded ${INITIAL_CUSTOMERS.length} neighborhood customers with landmarks!`);
+  };
+
   // Quick 1-Click Starter Kirana Pack for New Stores (preserves store profile & suppliers)
   const handleLoadStarterPack = () => {
     setProducts(INITIAL_PRODUCTS);
     saveProducts(INITIAL_PRODUCTS);
+    if (customers.length === 0) {
+      setCustomers(INITIAL_CUSTOMERS);
+      saveCustomers(INITIAL_CUSTOMERS);
+      if (user) {
+        INITIAL_CUSTOMERS.forEach((c) => syncCustomer(user.uid, c).catch(console.error));
+      }
+    }
     if (user) {
       seedSampleStoreCloud(user.uid, {
         products: INITIAL_PRODUCTS,
@@ -838,11 +979,14 @@ export default function App() {
               sales={sales}
               products={products}
               predictions={predictions}
+              profile={profile}
               onOpenLogSale={() => {
                 setPreselectedSaleProductId(null);
                 setIsLogSaleModalOpen(true);
               }}
               onOpenCsvModal={() => setIsCsvModalOpen(true)}
+              onEditSale={handleEditSale}
+              onVoidSale={handleVoidSale}
               onDeleteSale={handleDeleteSale}
               hinglishMode={hinglishMode}
             />
@@ -891,6 +1035,7 @@ export default function App() {
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}
               onSettleKhata={handleSettleKhata}
+              onLoadSampleCustomers={handleLoadSampleCustomers}
             />
           )}
 
@@ -976,6 +1121,7 @@ export default function App() {
           setIsProductModalOpen(true);
         }}
         onLoadStarterPack={handleLoadStarterPack}
+        onLoadSampleCustomers={handleLoadSampleCustomers}
       />
 
       <CsvImportModal

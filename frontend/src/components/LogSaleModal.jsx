@@ -13,6 +13,7 @@ export default function LogSaleModal({
   preselectedProductId,
   onOpenAddProduct,
   onLoadStarterPack,
+  onLoadSampleCustomers,
 }) {
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState(1);
@@ -20,10 +21,13 @@ export default function LogSaleModal({
   const [paymentMode, setPaymentMode] = useState("UPI");
   const [deliveryType, setDeliveryType] = useState("counter"); // 'counter' | 'home_delivery'
   const [deliveryNote, setDeliveryNote] = useState("");
+  const [deliveryLandmark, setDeliveryLandmark] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [addingNewCust, setAddingNewCust] = useState(false);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
+  const [newCustAddress, setNewCustAddress] = useState("");
+  const [newCustLandmark, setNewCustLandmark] = useState("");
   const [error, setError] = useState("");
 
   const freeDeliveryEnabled = profile?.freeDeliveryEnabled ?? true;
@@ -39,10 +43,13 @@ export default function LogSaleModal({
     setQuantity(1);
     setDeliveryType("counter");
     setDeliveryNote("");
+    setDeliveryLandmark("");
     setSelectedCustomerId("");
     setAddingNewCust(false);
     setNewCustName("");
     setNewCustPhone("");
+    setNewCustAddress("");
+    setNewCustLandmark("");
     setError("");
   }, [isOpen, preselectedProductId, products]);
 
@@ -84,6 +91,9 @@ export default function LogSaleModal({
     }
 
     const linkedCust = customers.find((c) => c.id === selectedCustomerId);
+    const fullDeliveryAddress = [deliveryNote.trim(), deliveryLandmark.trim() ? `Landmark: ${deliveryLandmark.trim()}` : ""]
+      .filter(Boolean)
+      .join(" • ");
 
     onRecordSale({
       productId: selectedProduct.id,
@@ -95,7 +105,7 @@ export default function LogSaleModal({
       paymentMode,
       deliveryType,
       deliveryFee: 0,
-      deliveryNote: deliveryType === "home_delivery" ? deliveryNote.trim() : "",
+      deliveryNote: deliveryType === "home_delivery" ? fullDeliveryAddress : "",
       customerId: linkedCust?.id || "",
       customerName: linkedCust?.name || (addingNewCust ? newCustName.trim() : ""),
       newCustomer:
@@ -103,7 +113,8 @@ export default function LogSaleModal({
           ? {
               name: newCustName.trim(),
               phone: newCustPhone.replace(/[^0-9+\-\s]/g, "").trim(),
-              address: deliveryType === "home_delivery" ? deliveryNote.trim() : "",
+              address: (newCustAddress || deliveryNote).trim(),
+              landmark: (newCustLandmark || deliveryLandmark).trim(),
             }
           : null,
     });
@@ -322,59 +333,109 @@ export default function LogSaleModal({
               )}
 
               {deliveryType === "home_delivery" && (
-                <input
-                  type="text"
-                  value={deliveryNote}
-                  onChange={(e) => setDeliveryNote(e.target.value)}
-                  placeholder="Customer Name / Flat / Gali (within 500m)"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={deliveryNote}
+                    onChange={(e) => setDeliveryNote(e.target.value)}
+                    placeholder="House / Flat / Gali (within 500m)"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <input
+                    type="text"
+                    value={deliveryLandmark}
+                    onChange={(e) => setDeliveryLandmark(e.target.value)}
+                    placeholder="Landmark for Delivery Boy (e.g. Near Shiv Mandir / Gate)"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
               )}
             </div>
           )}
 
           {/* Optional Customer CRM Picker */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="block font-semibold text-slate-700">
                 Customer (Optional — for CRM / Khata)
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setAddingNewCust(!addingNewCust);
-                  setSelectedCustomerId("");
-                }}
-                className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
-              >
-                {addingNewCust ? "Choose existing" : "+ New Customer"}
-              </button>
+              <div className="flex items-center gap-2">
+                {customers.length === 0 && onLoadSampleCustomers && !addingNewCust && (
+                  <button
+                    type="button"
+                    onClick={onLoadSampleCustomers}
+                    className="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
+                  >
+                    ⚡ Load Sample Customers
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingNewCust(!addingNewCust);
+                    setSelectedCustomerId("");
+                  }}
+                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                >
+                  {addingNewCust ? "Choose existing" : "+ New Customer"}
+                </button>
+              </div>
             </div>
 
             {addingNewCust ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={newCustName}
-                  onChange={(e) => setNewCustName(e.target.value)}
-                  placeholder="Customer Name"
-                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                />
-                <input
-                  type="tel"
-                  value={newCustPhone}
-                  onChange={(e) => setNewCustPhone(e.target.value)}
-                  placeholder="Phone (optional)"
-                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newCustName}
+                    onChange={(e) => setNewCustName(e.target.value)}
+                    placeholder="Customer Name *"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                  <input
+                    type="tel"
+                    value={newCustPhone}
+                    onChange={(e) => setNewCustPhone(e.target.value)}
+                    placeholder="Phone (optional)"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newCustAddress}
+                    onChange={(e) => setNewCustAddress(e.target.value)}
+                    placeholder="House / Flat / Gali"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                  <input
+                    type="text"
+                    value={newCustLandmark}
+                    onChange={(e) => setNewCustLandmark(e.target.value)}
+                    placeholder="Landmark (Near Mandir/Park)"
+                    className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
               </div>
             ) : (
               <select
                 value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                onChange={(e) => {
+                  const cid = e.target.value;
+                  setSelectedCustomerId(cid);
+                  const found = customers.find((c) => c.id === cid);
+                  if (found) {
+                    if (found.address) setDeliveryNote(found.address);
+                    if (found.landmark) setDeliveryLandmark(found.landmark);
+                  }
+                }}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
               >
-                <option value="">Walk-in Customer (No CRM link)</option>
+                <option value="">
+                  {customers.length === 0
+                    ? "Walk-in Customer (No saved customers yet)"
+                    : "Walk-in Customer (No CRM link)"}
+                </option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} {c.rating >= 5 ? "⭐ Hero" : ""} {c.phone ? `(${c.phone})` : ""}

@@ -41,6 +41,7 @@ export default function SettingsView({
     freeDeliveryEnabled: true,
     freeDeliveryRadiusMeters: 500,
     freeDeliveryMinAmount: 200,
+    ownerPin: "1234",
     ...profile,
   });
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -309,6 +310,30 @@ export default function SettingsView({
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          {/* Owner Anti-Theft Security PIN */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>Owner Security PIN (Edit / Void Sales Protection)</span>
+              </div>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Required before editing or voiding any bill so store employees cannot manipulate cash sales. Default is <code>1234</code>—change it to your secret 4-digit PIN.
+              </p>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={formData.ownerPin ?? "1234"}
+              onChange={(e) =>
+                setFormData({ ...formData, ownerPin: e.target.value.replace(/[^0-9]/g, "") })
+              }
+              placeholder="4-digit PIN"
+              className="w-full sm:w-32 px-3 py-2 text-xs font-bold tracking-widest text-center bg-white border border-amber-300 rounded-xl focus:ring-2 focus:ring-amber-500 shrink-0"
             />
           </div>
 

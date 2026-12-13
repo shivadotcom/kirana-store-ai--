@@ -13,6 +13,10 @@ import {
   Sparkles,
   ShoppingBag,
   CreditCard,
+  Edit2,
+  Ban,
+  Lock,
+  X,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 import { generateSampleSalesCsv, downloadFile, exportSalesHistoryCsv } from "../utils/csvHelper";
@@ -21,8 +25,11 @@ export default function SalesView({
   sales,
   products,
   predictions,
+  profile = {},
   onOpenLogSale,
   onOpenCsvModal,
+  onEditSale,
+  onVoidSale,
   onDeleteSale,
   hinglishMode,
 }) {
@@ -30,6 +37,85 @@ export default function SalesView({
   const [selectedProductFilter, setSelectedProductFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("30"); // 'today', '7', '30', 'all'
   const [activeSubTab, setActiveSubTab] = useState("history"); // 'history', 'ads_summary'
+
+  // Owner PIN Protection State for Edit & Void
+  const [authModal, setAuthModal] = useState(null); // { action: 'edit' | 'void', sale }
+  const [pinInput, setPinInput] = useState("");
+  const [pinVerified, setPinVerified] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [voidReason, setVoidReason] = useState("Wrong entry");
+  const [editForm, setEditForm] = useState({
+    quantity: 1,
+    sellingPrice: 0,
+    date: "",
+    paymentMode: "UPI",
+    editReason: "",
+  });
+
+  const expectedPin = String(profile?.ownerPin || "1234");
+
+  const openProtectedAction = (action, sale) => {
+    setAuthModal({ action, sale });
+    setPinInput("");
+    setPinVerified(false);
+    setPinError("");
+    setVoidReason("Wrong entry");
+    setEditForm({
+      quantity: sale.quantity,
+      sellingPrice: sale.sellingPrice,
+      date: sale.date,
+      paymentMode: sale.paymentMode || "Cash",
+      editReason: "",
+    });
+  };
+
+  const handleVerifyPin = (e) => {
+    e.preventDefault();
+    if (pinInput.trim() === expectedPin) {
+      setPinVerified(true);
+      setPinError("");
+    } else {
+      setPinError("Incorrect Owner PIN. Staff cannot edit or void bills without owner permission.");
+    }
+  };
+
+  const handleConfirmProtectedAction = (e) => {
+    e.preventDefault();
+    if (!authModal) return;
+    const { action, sale } = authModal;
+
+    if (action === "void") {
+      if (!voidReason.trim()) {
+        setPinError("Please enter a reason for voiding this bill.");
+        return;
+      }
+      if (onVoidSale) {
+        onVoidSale(sale.id, voidReason.trim());
+      } else if (onDeleteSale) {
+        onDeleteSale(sale.id);
+      }
+      setAuthModal(null);
+      return;
+    }
+
+    if (action === "edit" && onEditSale) {
+      const qty = parseInt(editForm.quantity, 10);
+      const price = Number(editForm.sellingPrice);
+      if (isNaN(qty) || qty <= 0 || isNaN(price) || price < 0) {
+        setPinError("Please enter valid positive quantity and price.");
+        return;
+      }
+      onEditSale(sale.id, {
+        quantity: qty,
+        sellingPrice: price,
+        totalAmount: qty * price,
+        date: editForm.date || sale.date,
+        paymentMode: editForm.paymentMode,
+        editReason: editForm.editReason.trim() || "Owner correction",
+      });
+      setAuthModal(null);
+    }
+  };
 
   // Filter sales records
   const filteredSales = useMemo(() => {
@@ -67,13 +153,13 @@ export default function SalesView({
       .sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [sales, dateFilter, selectedProductFilter, salesSearch]);
 
-  // Aggregate total sales metrics
+  // Aggregate total sales metrics (excluding voided bills)
   const totalPeriodRevenue = useMemo(() => {
-    return filteredSales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
+    return filteredSales.filter((s) => !s.voided).reduce((acc, s) => acc + (s.totalAmount || 0), 0);
   }, [filteredSales]);
 
   const totalPeriodUnits = useMemo(() => {
-    return filteredSales.reduce((acc, s) => acc + (Number(s.quantity) || 0), 0);
+    return filteredSales.filter((s) => !s.voided).reduce((acc, s) => acc + (Number(s.quantity) || 0), 0);
   }, [filteredSales]);
 
   const handleDownloadSampleCsv = () => {
@@ -269,36 +355,62 @@ export default function SalesView({
                     </tr>
                   ) : (
                     filteredSales.map((sale) => (
-                      <tr key={sale.id} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={sale.id}
+                        className={`transition-colors ${
+                          sale.voided ? "bg-rose-50/40 opacity-75" : "hover:bg-slate-50/70"
+                        }`}
+                      >
                         <td className="py-2.5 px-4 text-slate-600 font-medium whitespace-nowrap">
                           {sale.date}
                         </td>
                         <td className="py-2.5 px-4 font-semibold text-slate-900">
-                          {sale.productName}
+                          <div className={sale.voided ? "line-through text-slate-400" : ""}>
+                            {sale.productName}
+                          </div>
+                          {sale.voided && (
+                            <div className="text-[10px] font-bold text-rose-600 mt-0.5">
+                              VOIDED • {sale.voidReason || "Owner voided"}
+                            </div>
+                          )}
+                          {!sale.voided && sale.editedAt && (
+                            <div
+                              title={sale.editReason || "Edited by owner"}
+                              className="text-[10px] font-semibold text-amber-700 mt-0.5"
+                            >
+                              Edited ({sale.editReason || "Owner"})
+                            </div>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                        <td className={`py-2.5 px-3 font-bold ${sale.voided ? "line-through text-slate-400" : "text-slate-900"}`}>
                           {sale.quantity} units
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">
                           {formatINR(sale.sellingPrice)}
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-emerald-700">
+                        <td className={`py-2.5 px-3 font-bold ${sale.voided ? "line-through text-slate-400" : "text-emerald-700"}`}>
                           {formatINR(sale.totalAmount || sale.quantity * sale.sellingPrice)}
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex flex-wrap items-center gap-1">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
-                                sale.paymentMode === "UPI"
-                                  ? "bg-purple-100 text-purple-700"
-                                  : sale.paymentMode === "Khata"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-emerald-100 text-emerald-800"
-                              }`}
-                            >
-                              {sale.paymentMode || "Cash"}
-                            </span>
-                            {sale.deliveryType === "home_delivery" && (
+                            {sale.voided ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-700">
+                                VOIDED
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  sale.paymentMode === "UPI"
+                                    ? "bg-purple-100 text-purple-700"
+                                    : sale.paymentMode === "Khata"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {sale.paymentMode || "Cash"}
+                              </span>
+                            )}
+                            {sale.deliveryType === "home_delivery" && !sale.voided && (
                               <span
                                 title={sale.deliveryNote || "500m Free Local Delivery"}
                                 className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200"
@@ -309,13 +421,26 @@ export default function SalesView({
                           </div>
                         </td>
                         <td className="py-2.5 px-4 text-right">
-                          <button
-                            onClick={() => onDeleteSale(sale.id)}
-                            title="Delete this record"
-                            className="p-1 rounded text-slate-300 hover:text-rose-600 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!sale.voided ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                onClick={() => openProtectedAction("edit", sale)}
+                                title="Edit sale (Owner PIN required)"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => openProtectedAction("void", sale)}
+                                title="Void sale & restore stock (Owner PIN required)"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-medium">Locked</span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -393,6 +518,219 @@ export default function SalesView({
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Owner PIN Protected Edit / Void Sale Modal */}
+      {authModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-amber-100 text-amber-800">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {!pinVerified
+                      ? "Owner Permission Required"
+                      : authModal.action === "edit"
+                      ? "Edit Sales Bill"
+                      : "Void Sales Bill"}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate max-w-[240px]">
+                    {authModal.sale.productName} ({formatINR(authModal.sale.totalAmount)})
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAuthModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!pinVerified ? (
+              <form onSubmit={handleVerifyPin} className="space-y-3 text-xs">
+                <p className="text-slate-600">
+                  Enter your <strong>Owner Security PIN</strong> to{" "}
+                  {authModal.action === "edit" ? "edit" : "void"} this transaction. (Default PIN:{" "}
+                  <code>1234</code> — change in Settings)
+                </p>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  required
+                  autoFocus
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value)}
+                  placeholder="Enter Owner PIN"
+                  className="w-full px-3 py-2.5 text-center text-sm font-bold tracking-widest bg-slate-50 border border-slate-300 rounded-xl"
+                />
+                {pinError && <p className="text-rose-600 font-semibold text-[11px]">{pinError}</p>}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAuthModal(null)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer"
+                  >
+                    Unlock with PIN
+                  </button>
+                </div>
+              </form>
+            ) : authModal.action === "void" ? (
+              <form onSubmit={handleConfirmProtectedAction} className="space-y-3 text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px]">
+                  Voiding this bill will restore <strong>+{authModal.sale.quantity} units</strong>{" "}
+                  back to inventory and mark the entry as <strong>VOIDED</strong> in the audit log.
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Reason for Void *
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {["Wrong entry", "Customer returned", "Duplicate bill"].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setVoidReason(r)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                          voidReason === r
+                            ? "bg-rose-50 border-rose-300 text-rose-800"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={voidReason}
+                    onChange={(e) => setVoidReason(e.target.value)}
+                    placeholder="Enter reason..."
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                {pinError && <p className="text-rose-600 font-semibold text-[11px]">{pinError}</p>}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAuthModal(null)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                  >
+                    Confirm Void &amp; Restore Stock
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmProtectedAction} className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Quantity *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={editForm.quantity}
+                      onChange={(e) => setEditForm({ ...editForm, quantity: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Unit Price (₹) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={editForm.sellingPrice}
+                      onChange={(e) => setEditForm({ ...editForm, sellingPrice: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={editForm.date}
+                      onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Payment Mode</label>
+                    <select
+                      value={editForm.paymentMode}
+                      onChange={(e) => setEditForm({ ...editForm, paymentMode: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    >
+                      <option value="UPI">UPI</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Khata">Khata</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Edit Reason (Audit Note)
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.editReason}
+                    onChange={(e) => setEditForm({ ...editForm, editReason: e.target.value })}
+                    placeholder="e.g., Corrected quantity or payment mode"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between font-bold">
+                  <span>Updated Total</span>
+                  <span className="text-emerald-800">
+                    {formatINR((Number(editForm.quantity) || 0) * (Number(editForm.sellingPrice) || 0))}
+                  </span>
+                </div>
+
+                {pinError && <p className="text-rose-600 font-semibold text-[11px]">{pinError}</p>}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAuthModal(null)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white font-bold cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

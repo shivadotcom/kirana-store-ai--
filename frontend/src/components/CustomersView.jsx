@@ -21,6 +21,7 @@ export default function CustomersView({
   onSaveCustomer,
   onDeleteCustomer,
   onSettleKhata,
+  onLoadSampleCustomers,
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all"); // 'all' | 'hero' | 'khata'
@@ -31,13 +32,14 @@ export default function CustomersView({
     name: "",
     phone: "",
     address: "",
+    landmark: "",
     rating: 5,
     notes: "",
   });
 
   const openAddModal = () => {
     setEditingCustomer(null);
-    setForm({ name: "", phone: "", address: "", rating: 5, notes: "" });
+    setForm({ name: "", phone: "", address: "", landmark: "", rating: 5, notes: "" });
     setModalOpen(true);
   };
 
@@ -47,6 +49,7 @@ export default function CustomersView({
       name: cust.name || "",
       phone: cust.phone || "",
       address: cust.address || "",
+      landmark: cust.landmark || "",
       rating: cust.rating || 5,
       notes: cust.notes || "",
     });
@@ -62,6 +65,7 @@ export default function CustomersView({
       name: form.name.trim(),
       phone: form.phone.replace(/[^0-9+\-\s]/g, "").trim(),
       address: form.address.trim(),
+      landmark: form.landmark.trim(),
       rating: Number(form.rating) || 5,
       notes: form.notes.trim(),
       totalSpend: editingCustomer?.totalSpend || 0,
@@ -221,12 +225,22 @@ export default function CustomersView({
             Add your regular neighborhood customers or link them while logging a POS sale to track
             their spend, Khata balance, and Hero VIP rating.
           </p>
-          <button
-            onClick={openAddModal}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-          >
-            + Add First Customer
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {onLoadSampleCustomers && (
+              <button
+                onClick={onLoadSampleCustomers}
+                className="px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
+              >
+                ⚡ Load 5 Sample Customers
+              </button>
+            )}
+            <button
+              onClick={openAddModal}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+            >
+              + Add First Customer
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -263,8 +277,11 @@ export default function CustomersView({
                       )}
                       {cust.address && (
                         <span className="flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-emerald-600" />
-                          <span>{cust.address}</span>
+                          <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <span>
+                            {cust.address}
+                            {cust.landmark ? ` • Landmark: ${cust.landmark}` : ""}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -408,13 +425,26 @@ export default function CustomersView({
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Flat / House / Gali (within 500m)
+                  House / Flat / Gali (within 500m)
                 </label>
                 <input
                   type="text"
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  placeholder="e.g., Flat 204, Shanti Apartments"
+                  placeholder="e.g., Flat 204, Shanti Apartments, Block B"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Landmark for Delivery Boy (Near Mandir / Park / Gate)
+                </label>
+                <input
+                  type="text"
+                  value={form.landmark}
+                  onChange={(e) => setForm({ ...form, landmark: e.target.value })}
+                  placeholder="e.g., Near Shiv Mandir Gate / Opp. Mother Dairy"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                 />
               </div>

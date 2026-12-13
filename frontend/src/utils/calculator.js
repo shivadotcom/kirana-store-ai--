@@ -10,7 +10,7 @@ import { normalizeBatches, getFefoActiveBatch, getFefoShelfGuidance } from "./fe
  * @returns {object} { ads, totalSold, daysWithSales, ads7, ads30, trendPercent }
  */
 export function calculateSalesMetrics(sales, productId, windowDays = 30) {
-  const prodSales = sales.filter((s) => s.productId === productId);
+  const prodSales = sales.filter((s) => s.productId === productId && !s.voided);
   if (!prodSales.length) {
     return {
       ads: 0,
@@ -349,9 +349,9 @@ export function calculateDashboardSummary(predictions, sales = []) {
     0
   );
 
-  // Today's sales calculations
+  // Today's sales calculations (excluding voided bills)
   const todayStr = new Date().toISOString().split("T")[0];
-  const todaySalesRecords = sales.filter((s) => s.date === todayStr);
+  const todaySalesRecords = sales.filter((s) => s.date === todayStr && !s.voided);
   const todayRevenue = todaySalesRecords.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
   const todayUnitsSold = todaySalesRecords.reduce((acc, s) => acc + (Number(s.quantity) || 0), 0);
 
@@ -359,7 +359,7 @@ export function calculateDashboardSummary(predictions, sales = []) {
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const yesterdayStr = yesterday.toISOString().split("T")[0];
-  const yesterdaySalesRecords = sales.filter((s) => s.date === yesterdayStr);
+  const yesterdaySalesRecords = sales.filter((s) => s.date === yesterdayStr && !s.voided);
   const yesterdayRevenue = yesterdaySalesRecords.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
 
   let salesGrowthPercent = 0;
