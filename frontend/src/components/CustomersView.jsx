@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   X,
   IndianRupee,
+  Lock,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 
@@ -27,6 +28,11 @@ export default function CustomersView({
   const [filter, setFilter] = useState("all"); // 'all' | 'hero' | 'khata'
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletePin, setDeletePin] = useState("");
+  const [deletePinError, setDeletePinError] = useState("");
+
+  const expectedPin = String(profile?.ownerPin || "1234");
 
   const [form, setForm] = useState({
     name: "",
@@ -365,13 +371,17 @@ export default function CustomersView({
                       onClick={() => openEditModal(cust)}
                       className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                     >
-                      Edit
+                      Edit Address
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteCustomer(cust.id, cust.name)}
+                      onClick={() => {
+                        setDeleteTarget(cust);
+                        setDeletePin("");
+                        setDeletePinError("");
+                      }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      title="Delete customer"
+                      title="Delete customer (Owner PIN required)"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -389,7 +399,7 @@ export default function CustomersView({
           <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">
-                {editingCustomer ? "Edit Customer" : "Add New Customer"}
+                {editingCustomer ? "Edit Customer Address" : "Add New Customer"}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
@@ -400,15 +410,23 @@ export default function CustomersView({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+              {editingCustomer && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>Name &amp; Phone are locked. Only delivery address &amp; landmark can be edited.</span>
+                </div>
+              )}
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Customer Name *</label>
                 <input
                   type="text"
                   required
+                  disabled={Boolean(editingCustomer)}
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g., Sunita Sharma"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -419,10 +437,11 @@ export default function CustomersView({
                 <input
                   type="tel"
                   required
+                  disabled={Boolean(editingCustomer)}
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="e.g., 9876543210"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                 />
                 {(() => {
                   const digits = form.phone.replace(/\D/g, "").slice(-10);
@@ -519,6 +538,89 @@ export default function CustomersView({
                   className="px-5 py-2 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white font-bold cursor-pointer"
                 >
                   Save Customer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Owner PIN Approval Modal for Deleting CRM Customer */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-rose-100 text-rose-700">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Owner Approval Required to Delete Customer
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {deleteTarget.name} ({deleteTarget.phone || "No phone"})
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(Number(deleteTarget.khataBalance) || 0) > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                ⚠️ Warning: This customer has {formatINR(deleteTarget.khataBalance)} pending Khata (Udhar)!
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (deletePin.trim() !== expectedPin) {
+                  setDeletePinError("Incorrect Owner PIN. Staff cannot delete CRM customers without owner approval.");
+                  return;
+                }
+                onDeleteCustomer(deleteTarget.id, deleteTarget.name);
+                setDeleteTarget(null);
+              }}
+              className="space-y-3 text-xs"
+            >
+              <p className="text-slate-600">
+                Enter your <strong>Owner Security PIN</strong> to remove this customer from CRM. (Default PIN: <code>1234</code> — change in Settings)
+              </p>
+              <input
+                type="password"
+                inputMode="numeric"
+                required
+                autoFocus
+                value={deletePin}
+                onChange={(e) => {
+                  setDeletePin(e.target.value);
+                  setDeletePinError("");
+                }}
+                placeholder="Enter Owner PIN"
+                className="w-full px-3 py-2.5 text-center text-sm font-bold tracking-widest bg-slate-50 border border-slate-300 rounded-xl"
+              />
+              {deletePinError && (
+                <p className="text-rose-600 font-semibold text-[11px]">{deletePinError}</p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                >
+                  Approve &amp; Delete
                 </button>
               </div>
             </form>

@@ -794,15 +794,13 @@ export default function App() {
     );
   };
 
-  // Delete CRM Customer
+  // Delete CRM Customer (Owner PIN verified inside CustomersView)
   const handleDeleteCustomer = (custId, custName) => {
-    if (window.confirm(`Remove "${custName}" from your customer CRM?`)) {
-      const updated = customers.filter((c) => c.id !== custId);
-      setCustomers(updated);
-      saveCustomers(updated);
-      if (user) deleteCustomerCloud(user.uid, custId).catch(console.error);
-      showToast(`Removed "${custName}" from CRM.`, "info");
-    }
+    const updated = customers.filter((c) => c.id !== custId);
+    setCustomers(updated);
+    saveCustomers(updated);
+    if (user) deleteCustomerCloud(user.uid, custId).catch(console.error);
+    showToast(`Removed "${custName}" from CRM.`, "info");
   };
 
   // Settle Khata (Udhar) Balance
