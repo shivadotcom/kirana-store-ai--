@@ -58,23 +58,23 @@ export default function Header({
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-3">
           {/* 1. Left: Store identity */}
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-xs shadow-emerald-200">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-xs shadow-emerald-200 shrink-0">
               <Store className="w-5 h-5" />
             </div>
-            <div className="relative" ref={storeMenuRef}>
+            <div className="relative min-w-0" ref={storeMenuRef}>
               <button
                 onClick={() => setStoreMenuOpen(!storeMenuOpen)}
-                className="flex items-center gap-1.5 text-left group cursor-pointer"
+                className="flex items-center gap-1 sm:gap-1.5 text-left group cursor-pointer min-w-0 min-h-[44px]"
               >
-                <span className="font-bold text-sm sm:text-base text-slate-900 tracking-tight">
+                <span className="font-bold text-sm sm:text-base text-slate-900 tracking-tight shrink-0">
                   KiranaStock
                 </span>
-                <span className="text-slate-300 font-light">|</span>
-                <span className="font-semibold text-xs sm:text-sm text-slate-700 max-w-[180px] sm:max-w-[300px] truncate">
+                <span className="hidden sm:inline text-slate-300 font-light">|</span>
+                <span className="hidden sm:inline font-semibold text-xs sm:text-sm text-slate-700 sm:max-w-[240px] truncate">
                   {profile.storeName || "Shiv Kirana & General Store"}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 transition-colors" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 transition-colors shrink-0" />
               </button>
 
               {storeMenuOpen && (
@@ -141,10 +141,10 @@ export default function Header({
               <span className="hidden sm:inline">Urgent Restock</span>
             </button>
 
-            {/* Log Sale button (dark emerald) */}
+            {/* Log Sale button (dark emerald - hidden on xs mobile because MobileBottomNav has + Sale) */}
             <button
               onClick={onOpenLogSale}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#047857] hover:bg-[#065f46] shadow-xs shadow-emerald-900/20 transition-all cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#047857] hover:bg-[#065f46] shadow-xs shadow-emerald-900/20 transition-all cursor-pointer"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>Log Sale</span>

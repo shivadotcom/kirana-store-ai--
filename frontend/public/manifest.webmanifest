@@ -1,0 +1,19 @@
+{
+  "name": "KiranaStock AI — Smart Kirana Inventory",
+  "short_name": "KiranaStock",
+  "description": "Smart inventory, AI restock predictions, FEFO expiry protection, and WhatsApp supplier orders for Indian kirana stores.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0d1527",
+  "theme_color": "#047857",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

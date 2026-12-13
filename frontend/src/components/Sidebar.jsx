@@ -78,7 +78,7 @@ export default function Sidebar({
   ];
 
   return (
-    <aside className="w-64 bg-[#0d1527] text-slate-300 flex flex-col shrink-0 min-h-screen border-r border-slate-800/80 z-20">
+    <aside className="hidden lg:flex w-64 bg-[#0d1527] text-slate-300 flex-col shrink-0 min-h-screen border-r border-slate-800/80 z-20">
       {/* Brand Header */}
       <div className="p-5 pb-6 border-b border-slate-800/60">
         <div className="flex items-center gap-3">

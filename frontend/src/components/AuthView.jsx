@@ -17,12 +17,13 @@ import {
   Phone,
   KeyRound,
   ArrowRight,
+  ArrowLeft,
   AlertCircle,
   ShieldCheck,
 } from "lucide-react";
 
-export default function AuthView() {
-  const [mode, setMode] = useState("login"); // 'login' | 'phone' | 'signup'
+export default function AuthView({ initialMode = "login", onBackToHome }) {
+  const [mode, setMode] = useState(initialMode); // 'login' | 'phone' | 'signup'
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [storeName, setStoreName] = useState("");
@@ -171,6 +172,16 @@ export default function AuthView() {
       <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
         {/* Top Brand Header */}
         <div className="p-6 sm:p-8 pb-5 bg-gradient-to-r from-emerald-600 to-teal-500 text-white">
+          {onBackToHome && (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-100 hover:text-white mb-3 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to KiranaStock Home</span>
+            </button>
+          )}
           <div className="flex items-center gap-3 mb-3">
             <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shadow-sm">
               <Store className="w-6 h-6 text-white" />

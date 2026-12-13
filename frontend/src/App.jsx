@@ -56,6 +56,8 @@ import { CheckCircle2, AlertCircle, Info, Sparkles, Store } from "lucide-react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
 import AuthView from "./components/AuthView";
+import LandingView from "./components/LandingView";
+import MobileBottomNav from "./components/MobileBottomNav";
 import {
   loadStoreDataFromCloud,
   syncStoreProfile,
@@ -77,6 +79,25 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState("login");
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    setDeferredInstallPrompt(null);
+  };
 
   // Navigation & Preferences
   const [activeTab, setActiveTab] = useState("dashboard");
@@ -533,7 +554,29 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthView />;
+    if (showAuth) {
+      return (
+        <AuthView
+          key={authInitialMode}
+          initialMode={authInitialMode}
+          onBackToHome={() => setShowAuth(false)}
+        />
+      );
+    }
+    return (
+      <LandingView
+        currentLanguage={currentLanguage}
+        onSelectLanguage={handleSelectLanguage}
+        onStartFree={() => {
+          setAuthInitialMode("signup");
+          setShowAuth(true);
+        }}
+        onSignIn={() => {
+          setAuthInitialMode("login");
+          setShowAuth(true);
+        }}
+      />
+    );
   }
 
   return (
@@ -578,7 +621,7 @@ export default function App() {
         />
 
         {/* Dynamic Main Workspace View */}
-        <main className="flex-1 p-4 sm:p-5 lg:p-6 min-w-0">
+        <main className="flex-1 p-4 sm:p-5 lg:p-6 pb-24 lg:pb-6 min-w-0">
           {activeTab === "dashboard" && (
             <DashboardView
               summary={summary}
@@ -706,9 +749,25 @@ export default function App() {
         </main>
       </div>
 
+      {/* Mobile Bottom Navigation Bar (< lg) */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        restockCount={summary.productsNeedingRestock}
+        onOpenLogSale={() => {
+          setPreselectedSaleProductId(null);
+          setIsLogSaleModalOpen(true);
+        }}
+        onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+        canInstallPwa={Boolean(deferredInstallPrompt)}
+        onInstallPwa={handleInstallPwa}
+        onLogout={handleLogout}
+        storeName={profile?.storeName}
+      />
+
       {/* 3. Toast Notification Pill */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200 max-w-[calc(100vw-2rem)]">
           {toast.type === "success" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
           {toast.type === "info" && <Info className="w-4 h-4 text-blue-400" />}
           {toast.type === "error" && <AlertCircle className="w-4 h-4 text-rose-400" />}
