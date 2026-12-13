@@ -342,32 +342,65 @@ export default function App() {
     }
   };
 
+  // Normalize 10-digit Indian phone number as unique customer key
+  const normalizePhone = (p) => {
+    const digits = String(p || "").replace(/\D/g, "");
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  };
+
   // Log Customer Sale (decrements product stock using FEFO, updates Customer CRM & records transaction)
   const handleRecordSale = (saleData) => {
     const { newCustomer, ...cleanSaleData } = saleData;
     let resolvedCustomerId = cleanSaleData.customerId || "";
     let resolvedCustomerName = cleanSaleData.customerName || "";
 
-    // Update or create CRM customer if linked
+    // Update or create CRM customer if linked (deduplicating by normalized phone)
     if (newCustomer && newCustomer.name) {
-      const createdCust = {
-        id: `cust-${Date.now()}`,
-        name: newCustomer.name,
-        phone: newCustomer.phone || "",
-        address: newCustomer.address || "",
-        rating: 5,
-        notes: "",
-        totalSpend: cleanSaleData.totalAmount || 0,
-        totalOrders: 1,
-        khataBalance: cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0,
-        lastVisit: cleanSaleData.date,
-      };
-      resolvedCustomerId = createdCust.id;
-      resolvedCustomerName = createdCust.name;
-      const updatedCusts = [createdCust, ...customers];
-      setCustomers(updatedCusts);
-      saveCustomers(updatedCusts);
-      if (user) syncCustomer(user.uid, createdCust).catch(console.error);
+      const normPhone = normalizePhone(newCustomer.phone);
+      const existingByPhone = normPhone
+        ? customers.find((c) => normalizePhone(c.phone) === normPhone)
+        : null;
+
+      if (existingByPhone) {
+        const mergedCust = {
+          ...existingByPhone,
+          name: existingByPhone.name || newCustomer.name,
+          address: newCustomer.address || existingByPhone.address || "",
+          landmark: newCustomer.landmark || existingByPhone.landmark || "",
+          totalSpend: (Number(existingByPhone.totalSpend) || 0) + (cleanSaleData.totalAmount || 0),
+          totalOrders: (Number(existingByPhone.totalOrders) || 0) + 1,
+          khataBalance:
+            (Number(existingByPhone.khataBalance) || 0) +
+            (cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0),
+          lastVisit: cleanSaleData.date,
+        };
+        resolvedCustomerId = mergedCust.id;
+        resolvedCustomerName = mergedCust.name;
+        const updatedCusts = customers.map((c) => (c.id === mergedCust.id ? mergedCust : c));
+        setCustomers(updatedCusts);
+        saveCustomers(updatedCusts);
+        if (user) syncCustomer(user.uid, mergedCust).catch(console.error);
+      } else {
+        const createdCust = {
+          id: normPhone ? `cust-${normPhone}` : `cust-${Date.now()}`,
+          name: newCustomer.name,
+          phone: normPhone || newCustomer.phone || "",
+          address: newCustomer.address || "",
+          landmark: newCustomer.landmark || "",
+          rating: 5,
+          notes: "",
+          totalSpend: cleanSaleData.totalAmount || 0,
+          totalOrders: 1,
+          khataBalance: cleanSaleData.paymentMode === "Khata" ? cleanSaleData.totalAmount || 0 : 0,
+          lastVisit: cleanSaleData.date,
+        };
+        resolvedCustomerId = createdCust.id;
+        resolvedCustomerName = createdCust.name;
+        const updatedCusts = [createdCust, ...customers];
+        setCustomers(updatedCusts);
+        saveCustomers(updatedCusts);
+        if (user) syncCustomer(user.uid, createdCust).catch(console.error);
+      }
     } else if (resolvedCustomerId) {
       let updatedCustObj = null;
       const updatedCusts = customers.map((c) => {
@@ -714,16 +747,51 @@ export default function App() {
     showToast("Supplier removed.", "info");
   };
 
-  // Save / Update CRM Customer
+  // Save / Update CRM Customer (enforcing phone number as unique key to prevent duplicates)
   const handleSaveCustomer = (customerData) => {
-    const exists = customers.some((c) => c.id === customerData.id);
-    const updated = exists
-      ? customers.map((c) => (c.id === customerData.id ? customerData : c))
-      : [customerData, ...customers];
+    const normPhone = normalizePhone(customerData.phone);
+    const cleanCustomer = {
+      ...customerData,
+      phone: normPhone || customerData.phone,
+    };
+
+    const existingById = customers.find((c) => c.id === cleanCustomer.id);
+    const existingByPhone = normPhone
+      ? customers.find((c) => normalizePhone(c.phone) === normPhone && c.id !== cleanCustomer.id)
+      : null;
+
+    let finalCustomer = cleanCustomer;
+    let updated;
+
+    if (existingById) {
+      updated = customers.map((c) => (c.id === cleanCustomer.id ? cleanCustomer : c));
+    } else if (existingByPhone) {
+      // Merge into existing customer with same phone (preserve order history & Khata)
+      finalCustomer = {
+        ...existingByPhone,
+        ...cleanCustomer,
+        id: existingByPhone.id,
+        totalSpend: existingByPhone.totalSpend || 0,
+        totalOrders: existingByPhone.totalOrders || 0,
+        khataBalance: existingByPhone.khataBalance || 0,
+      };
+      updated = customers.map((c) => (c.id === existingByPhone.id ? finalCustomer : c));
+    } else {
+      finalCustomer = {
+        ...cleanCustomer,
+        id: normPhone ? `cust-${normPhone}` : cleanCustomer.id || `cust-${Date.now()}`,
+      };
+      updated = [finalCustomer, ...customers];
+    }
+
     setCustomers(updated);
     saveCustomers(updated);
-    if (user) syncCustomer(user.uid, customerData).catch(console.error);
-    showToast(exists ? `Updated "${customerData.name}"!` : `Added "${customerData.name}" to CRM!`);
+    if (user) syncCustomer(user.uid, finalCustomer).catch(console.error);
+    showToast(
+      existingById || existingByPhone
+        ? `Updated "${finalCustomer.name}"!`
+        : `Added "${finalCustomer.name}" to CRM!`
+    );
   };
 
   // Delete CRM Customer

@@ -24,6 +24,7 @@ export default function LogSaleModal({
   const [deliveryNote, setDeliveryNote] = useState("");
   const [deliveryLandmark, setDeliveryLandmark] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [customerLookup, setCustomerLookup] = useState("");
   const [addingNewCust, setAddingNewCust] = useState(false);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
@@ -48,6 +49,7 @@ export default function LogSaleModal({
     setDeliveryNote("");
     setDeliveryLandmark("");
     setSelectedCustomerId("");
+    setCustomerLookup("");
     setAddingNewCust(false);
     setNewCustName("");
     setNewCustPhone("");
@@ -408,7 +410,7 @@ export default function LogSaleModal({
                     type="tel"
                     value={newCustPhone}
                     onChange={(e) => setNewCustPhone(e.target.value)}
-                    placeholder="Phone (optional)"
+                    placeholder="Phone (Unique ID) *"
                     className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
@@ -430,30 +432,64 @@ export default function LogSaleModal({
                 </div>
               </div>
             ) : (
-              <select
-                value={selectedCustomerId}
-                onChange={(e) => {
-                  const cid = e.target.value;
-                  setSelectedCustomerId(cid);
-                  const found = customers.find((c) => c.id === cid);
-                  if (found) {
-                    if (found.address) setDeliveryNote(found.address);
-                    if (found.landmark) setDeliveryLandmark(found.landmark);
-                  }
-                }}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
-              >
-                <option value="">
-                  {customers.length === 0
-                    ? "Walk-in Customer (No saved customers yet)"
-                    : "Walk-in Customer (No CRM link)"}
-                </option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.rating >= 5 ? "⭐ Hero" : ""} {c.phone ? `(${c.phone})` : ""}
+              <div className="space-y-1.5">
+                {customers.length > 0 && (
+                  <input
+                    type="text"
+                    value={customerLookup}
+                    onChange={(e) => {
+                      const q = e.target.value;
+                      setCustomerLookup(q);
+                      const digits = q.replace(/\D/g, "");
+                      if (digits.length >= 4) {
+                        const exactOrFirst = customers.find((c) =>
+                          (c.phone || "").replace(/\D/g, "").includes(digits)
+                        );
+                        if (exactOrFirst) {
+                          setSelectedCustomerId(exactOrFirst.id);
+                          if (exactOrFirst.address) setDeliveryNote(exactOrFirst.address);
+                          if (exactOrFirst.landmark) setDeliveryLandmark(exactOrFirst.landmark);
+                        }
+                      }
+                    }}
+                    placeholder="🔍 Find customer by phone number or name..."
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
+                  />
+                )}
+                <select
+                  value={selectedCustomerId}
+                  onChange={(e) => {
+                    const cid = e.target.value;
+                    setSelectedCustomerId(cid);
+                    const found = customers.find((c) => c.id === cid);
+                    if (found) {
+                      if (found.address) setDeliveryNote(found.address);
+                      if (found.landmark) setDeliveryLandmark(found.landmark);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
+                >
+                  <option value="">
+                    {customers.length === 0
+                      ? "Walk-in Customer (No saved customers yet)"
+                      : "Walk-in Customer (No CRM link)"}
                   </option>
-                ))}
-              </select>
+                  {customers
+                    .filter((c) => {
+                      if (!customerLookup.trim()) return true;
+                      const q = customerLookup.trim().toLowerCase();
+                      return (
+                        c.name.toLowerCase().includes(q) ||
+                        (c.phone || "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.rating >= 5 ? "⭐ Hero" : ""} {c.phone ? `(${c.phone})` : ""}
+                      </option>
+                    ))}
+                </select>
+              </div>
             )}
           </div>
 

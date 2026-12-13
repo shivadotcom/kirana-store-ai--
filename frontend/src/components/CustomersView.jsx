@@ -413,14 +413,33 @@ export default function CustomersView({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Phone / WhatsApp</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Phone / WhatsApp (Unique Customer ID) *
+                </label>
                 <input
                   type="tel"
+                  required
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   placeholder="e.g., 9876543210"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                 />
+                {(() => {
+                  const digits = form.phone.replace(/\D/g, "").slice(-10);
+                  if (digits.length < 10) return null;
+                  const dup = customers.find(
+                    (c) =>
+                      c.phone &&
+                      c.phone.replace(/\D/g, "").slice(-10) === digits &&
+                      c.id !== editingCustomer?.id
+                  );
+                  if (!dup) return null;
+                  return (
+                    <p className="text-[11px] font-semibold text-amber-700 mt-1">
+                      Note: Phone already belongs to <b>{dup.name}</b> — saving will update their existing record (no duplicate).
+                    </p>
+                  );
+                })()}
               </div>
 
               <div>
