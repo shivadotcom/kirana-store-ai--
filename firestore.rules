@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// KiranaStock AI — Strict Multi-Tenant Firestore Security Rules
+// Deploy to Firebase Console -> Firestore Database -> Rules
+// (or via Firebase CLI: firebase deploy --only firestore:rules)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Private per-shopkeeper multi-tenant store data:
+    // config/profile, config/gamification, products, sales, orders, suppliers, customers
+    match /stores/{uid}/{document=**} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // Public 500m Customer Storefront (read-only for customers; write only by store owner).
+    // Synced with ONLY public fields (no purchasePrice, supplier contacts, or customer CRM).
+    match /publicStores/{uid} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update, delete: if isOwner(uid);
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
