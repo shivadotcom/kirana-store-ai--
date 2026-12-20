@@ -1,7 +1,7 @@
 // FEFO (First Expired, First Out) Inventory Engine
 // Ensures stock with earliest expiry date is prioritized, picked, and sold first.
 
-import { getExpiryStatus } from "./barcodeHelper";
+import { getExpiryStatus } from "./barcodeHelper.js";
 
 /**
  * Normalizes product batches. Ensures every product has a valid batches array

@@ -19,6 +19,8 @@ import {
   MessageSquare,
   ExternalLink,
   QrCode,
+  LogOut,
+  AlertTriangle,
 } from "lucide-react";
 import { downloadFile } from "../utils/csvHelper";
 import { exportBackupJSON, importBackupJSON } from "../utils/storage";
@@ -30,6 +32,7 @@ export default function SettingsView({
   onSaveProfile,
   onResetSampleData,
   onClearAllData,
+  onLogout,
   productsCount,
   salesCount,
   currentLanguage = "en",
@@ -550,25 +553,54 @@ export default function SettingsView({
             <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
           </label>
         </div>
+      </div>
 
-        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Reset to Sample Data */}
-          <button
-            onClick={onResetSampleData}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4 text-amber-700" />
-            <span>Reset to Realistic Sample Data</span>
-          </button>
+      {/* Danger Zone: Reset, Clear Data & Logout */}
+      <div className="bg-rose-50/40 rounded-2xl border border-rose-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-rose-200/70">
+          <AlertTriangle className="w-5 h-5 text-rose-600" />
+          <div>
+            <h3 className="text-sm font-bold text-rose-950">Danger Zone</h3>
+            <p className="text-[11px] text-rose-700">
+              Reset sample inventory, wipe store records, or sign out to the landing page.
+            </p>
+          </div>
+        </div>
 
-          {/* Clear All Data */}
-          <button
-            onClick={onClearAllData}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-medium transition-colors"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>Clear All Data</span>
-          </button>
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
+            {/* Reset to Sample Data */}
+            <button
+              type="button"
+              onClick={onResetSampleData}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-amber-700" />
+              <span>Reset to Realistic Sample Data</span>
+            </button>
+
+            {/* Clear All Data */}
+            <button
+              type="button"
+              onClick={onClearAllData}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Clear All Data</span>
+            </button>
+          </div>
+
+          {/* Logout (Opens Landing Page directly) */}
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Log Out &amp; Go to Landing Page</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

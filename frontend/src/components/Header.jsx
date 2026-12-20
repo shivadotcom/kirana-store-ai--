@@ -55,10 +55,10 @@ export default function Header({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200/90 shadow-2xs">
-      <div className="w-full px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-3">
+      <div className="w-full px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 gap-2 sm:gap-3">
           {/* 1. Left: Store identity */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-xs shadow-emerald-200 shrink-0">
               <Store className="w-5 h-5" />
             </div>
@@ -67,7 +67,7 @@ export default function Header({
                 onClick={() => setStoreMenuOpen(!storeMenuOpen)}
                 className="flex items-center gap-1 sm:gap-1.5 text-left group cursor-pointer min-w-0 min-h-[44px]"
               >
-                <span className="font-bold text-sm sm:text-base text-slate-900 tracking-tight shrink-0">
+                <span className="hidden sm:inline font-bold text-sm sm:text-base text-slate-900 tracking-tight shrink-0">
                   KiranaStock
                 </span>
                 <span className="hidden sm:inline text-slate-300 font-light">|</span>
@@ -113,11 +113,11 @@ export default function Header({
           </div>
 
           {/* 2. Right: Gamification Streak, Level & Action buttons */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Gamification Streak & Level Button */}
             <button
               onClick={onOpenRewardsModal}
-              className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-50 to-orange-50 hover:from-amber-100 hover:to-orange-100 text-slate-800 transition-all shadow-2xs cursor-pointer group"
+              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-50 to-orange-50 hover:from-amber-100 hover:to-orange-100 text-slate-800 transition-all shadow-2xs cursor-pointer group shrink-0"
               title="Click to view KiranaStock XP, Streaks & Achievements"
             >
               <div className="flex items-center gap-1 font-bold text-xs text-orange-600">
@@ -159,7 +159,7 @@ export default function Header({
               <div className="w-8 h-8 rounded-full bg-[#0d1527] text-white flex items-center justify-center font-bold text-xs shadow-xs group-hover:ring-2 group-hover:ring-emerald-500 transition-all">
                 {initials}
               </div>
-              <ChevronDown className="w-3 h-3 text-slate-400 group-hover:text-slate-600" />
+              <ChevronDown className="hidden sm:inline w-3 h-3 text-slate-400 group-hover:text-slate-600" />
             </button>
           </div>
         </div>

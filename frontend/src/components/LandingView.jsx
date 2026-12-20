@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Store,
   ArrowRight,
@@ -20,8 +20,109 @@ import {
   Copy,
   Check,
   ExternalLink,
+  Star,
+  Quote,
+  Send,
+  Lock,
 } from "lucide-react";
 import LegalModal from "./LegalModal";
+
+const PILOT_TESTIMONIALS = [
+  {
+    name: "Ramesh Gupta",
+    store: "Gupta General Store, Lucknow",
+    quote:
+      "Earlier 4–5 pouches of milk and bread used to expire every week. Now FEFO alerts remind us in the morning, and billing blocks expired packets automatically.",
+    badge: "Saved ₹1,800/mo on dairy",
+  },
+  {
+    name: "Sunita Patil",
+    store: "Mahalaxmi Kirana, Pune",
+    quote:
+      "I don't own a computer. I bill customers right from my Android phone in Marathi/Hinglish and send WhatsApp orders to my distributor in one click.",
+    badge: "2-tap mobile POS",
+  },
+  {
+    name: "Arjun Nair",
+    store: "Nair Mart, Kochi",
+    quote:
+      "Offering free 500m delivery on ₹200+ bills brought back neighborhood families who had shifted to delivery apps—with zero commission.",
+    badge: "Zero app commission",
+  },
+];
+
+const DEMO_WEEKLY_SALES = [
+  { day: "Mon", rev: 6420, bills: 89 },
+  { day: "Tue", rev: 7180, bills: 102 },
+  { day: "Wed", rev: 6890, bills: 95 },
+  { day: "Thu", rev: 8140, bills: 118 },
+  { day: "Fri", rev: 8790, bills: 126 },
+  { day: "Sat", rev: 9420, bills: 134 },
+  { day: "Sun", rev: 10007, bills: 142 },
+];
+
+const DEMO_FEFO_QUEUE = [
+  { name: "Amul Taaza Milk (500ml)", batch: "LOT-M24A", exp: "2 days left", qty: "14 Pouches", tone: "amber" },
+  { name: "Harvest Atta Bread", batch: "LOT-B09", exp: "1 day left", qty: "6 Packs", tone: "rose" },
+  { name: "Amul Spiced Chaas", batch: "LOT-C12", exp: "3 days left", qty: "18 Pouches", tone: "emerald" },
+];
+
+function useInViewOnce(threshold = 0.12) {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [threshold]);
+
+  return [ref, visible];
+}
+
+function CountUpValue({ target, prefix = "", suffix = "", duration = 700, active = true }) {
+  const [val, setVal] = useState(target);
+
+  useEffect(() => {
+    if (!active) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setVal(target);
+      return;
+    }
+    let rafId;
+    const start = performance.now();
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setVal(Math.round(target * eased));
+      if (progress < 1) rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, duration, active]);
+
+  return (
+    <span className="font-tabular">
+      {prefix}
+      {val.toLocaleString("en-IN")}
+      {suffix}
+    </span>
+  );
+}
 
 const SAMPLE_PO_TEXT = `*Kirana Purchase Order (दुकान आर्डर)*
 From: *Shree Ganesh Kirana Store*
@@ -128,6 +229,51 @@ export default function LandingView({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [poSheetOpen, setPoSheetOpen] = useState(false);
   const [copiedPo, setCopiedPo] = useState(false);
+  const [activeSection, setActiveSection] = useState("");
+  const [previewTab, setPreviewTab] = useState("overview"); // 'overview' | 'chart' | 'fefo'
+  const [hoveredBarIdx, setHoveredBarIdx] = useState(6);
+  const [demoExtraSales, setDemoExtraSales] = useState(0);
+  const [demoFlash, setDemoFlash] = useState(false);
+
+  // Interactive Seller Feedback state
+  const [fbRating, setFbRating] = useState(5);
+  const [fbStore, setFbStore] = useState("");
+  const [fbComment, setFbComment] = useState("");
+  const [fbSubmitted, setFbSubmitted] = useState(false);
+  const [userFeedbacks, setUserFeedbacks] = useState(() => {
+    try {
+      const raw = localStorage.getItem("kiranastock_landing_feedback");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [heroRef, heroVisible] = useInViewOnce(0.08);
+  const [featuresRef, featuresVisible] = useInViewOnce(0.1);
+  const [stepsRef, stepsVisible] = useInViewOnce(0.12);
+  const [trustRef, trustVisible] = useInViewOnce(0.1);
+  const [pricingRef, pricingVisible] = useInViewOnce(0.12);
+  const [faqRef, faqVisible] = useInViewOnce(0.12);
+
+  useEffect(() => {
+    const ids = ["features", "how-it-works", "trust", "pricing", "faq"];
+    const elements = ids.map((id) => document.getElementById(id)).filter(Boolean);
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id);
+          }
+        });
+      },
+      { rootMargin: "-35% 0px -50% 0px", threshold: 0.01 }
+    );
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
 
   const isHindi = currentLanguage === "hi" || currentLanguage === "hinglish";
 
@@ -148,6 +294,29 @@ export default function LandingView({
   };
 
   const whatsappPreviewUrl = `https://wa.me/?text=${encodeURIComponent(SAMPLE_PO_TEXT)}`;
+
+  const handleFeedbackSubmit = (e) => {
+    e.preventDefault();
+    if (!fbComment.trim()) return;
+    const entry = {
+      id: `fb-${Date.now()}`,
+      rating: fbRating,
+      store: fbStore.trim() || "Kirana Store Owner",
+      comment: fbComment.trim(),
+      date: new Date().toLocaleDateString("en-IN"),
+    };
+    const next = [entry, ...userFeedbacks].slice(0, 4);
+    setUserFeedbacks(next);
+    try {
+      localStorage.setItem("kiranastock_landing_feedback", JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+    setFbComment("");
+    setFbStore("");
+    setFbSubmitted(true);
+    setTimeout(() => setFbSubmitted(false), 3500);
+  };
 
   return (
     <div className="min-h-screen bg-white text-slate-900 font-sans overflow-x-hidden">
@@ -171,18 +340,21 @@ export default function LandingView({
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-600">
-            <a href="#features" className="hover:text-emerald-700 transition-colors py-2">
-              Features
-            </a>
-            <a href="#how-it-works" className="hover:text-emerald-700 transition-colors py-2">
-              How It Works
-            </a>
-            <a href="#pricing" className="hover:text-emerald-700 transition-colors py-2">
-              Pricing
-            </a>
-            <a href="#faq" className="hover:text-emerald-700 transition-colors py-2">
-              FAQ
-            </a>
+            {[
+              { id: "features", label: "Features" },
+              { id: "how-it-works", label: "How It Works" },
+              { id: "trust", label: "Seller Trust" },
+              { id: "pricing", label: "Pricing" },
+              { id: "faq", label: "FAQ" },
+            ].map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={`ks-nav-link py-2 ${activeSection === item.id ? "is-active" : ""}`}
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
           {/* Right Controls: Compact Language Toggle + Desktop Actions / Mobile Drawer Trigger */}
@@ -192,7 +364,7 @@ export default function LandingView({
               type="button"
               onClick={handleToggleLang}
               aria-label="Switch language between English and Hindi"
-              className="min-h-[44px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1 transition-colors cursor-pointer"
+              className="ks-icon-btn min-h-[44px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 cursor-pointer"
             >
               <span className={!isHindi ? "text-emerald-700" : "text-slate-400"}>EN</span>
               <span className="text-slate-300">|</span>
@@ -202,13 +374,13 @@ export default function LandingView({
             {/* Desktop Sign In & Start Free */}
             <button
               onClick={onSignIn}
-              className="hidden md:inline-flex items-center min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="ks-btn-secondary hidden md:inline-flex items-center min-h-[44px] px-3.5 rounded-xl border border-transparent text-xs font-bold text-slate-700 cursor-pointer"
             >
               Sign In
             </button>
             <button
               onClick={onStartFree}
-              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs font-bold text-white bg-[#047857] hover:bg-[#065f46] shadow-xs transition-all cursor-pointer"
+              className="ks-btn-primary hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs font-bold text-white bg-[#047857] hover:bg-[#065f46] shadow-xs cursor-pointer"
             >
               <span>Start Free</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -219,63 +391,79 @@ export default function LandingView({
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              className="md:hidden min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer"
+              className="ks-icon-btn md:hidden min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white text-slate-700 flex items-center justify-center cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1 shadow-lg">
-            {[
-              { href: "#features", label: "Features" },
-              { href: "#how-it-works", label: "How It Works" },
-              { href: "#pricing", label: "Pricing" },
-              { href: "#faq", label: "FAQ" },
-            ].map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center min-h-[44px] px-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                {link.label}
-              </a>
-            ))}
-            <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onSignIn();
-                }}
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-800 cursor-pointer"
-              >
-                Sign In to Store
-              </button>
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onStartFree();
-                }}
-                className="w-full min-h-[44px] rounded-xl bg-[#047857] text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Create Free Store Account</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+        {/* Smooth Sliding Mobile Navigation Drawer */}
+        <div
+          className={`md:hidden grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+            mobileMenuOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="border-t border-slate-200 bg-white px-4 py-3 space-y-1 shadow-lg">
+              {[
+                { href: "#features", id: "features", label: "Features" },
+                { href: "#how-it-works", id: "how-it-works", label: "How It Works" },
+                { href: "#trust", id: "trust", label: "Seller Trust" },
+                { href: "#pricing", id: "pricing", label: "Pricing" },
+                { href: "#faq", id: "faq", label: "FAQ" },
+              ].map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center min-h-[44px] px-3 rounded-xl text-sm font-semibold transition-colors ${
+                    activeSection === link.id
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {link.label}
+                </a>
+              ))}
+              <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onSignIn();
+                  }}
+                  className="ks-btn-secondary w-full min-h-[44px] rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-800 cursor-pointer"
+                >
+                  Sign In to Store
+                </button>
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onStartFree();
+                  }}
+                  className="ks-btn-primary w-full min-h-[44px] rounded-xl bg-[#047857] text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span>Create Free Store Account</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
-        )}
+        </div>
       </header>
 
       {/* 2. Hero Section */}
-      <section className="relative bg-gradient-to-b from-emerald-50/70 via-white to-white pt-8 pb-12 sm:pt-14 sm:pb-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-gradient-to-b from-emerald-50/80 via-white to-white pt-8 pb-12 sm:pt-14 sm:pb-20">
+        {/* Subtle Ambient Mesh Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[900px] h-[420px] rounded-full bg-gradient-to-tr from-emerald-200/35 via-teal-100/25 to-amber-100/20 blur-3xl"
+        />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Left Copy */}
             <div className="lg:col-span-6 space-y-5">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100/80 border border-emerald-200 text-emerald-900 text-xs font-bold">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100/90 border border-emerald-200/90 text-emerald-900 text-xs font-bold shadow-2xs">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span>
                   {isHindi
@@ -284,16 +472,20 @@ export default function LandingView({
                 </span>
               </div>
 
-              <h1 className="text-[28px] sm:text-4xl lg:text-5xl font-black text-slate-900 tracking-tight leading-[1.15]">
+              <h1 className="text-[28px] sm:text-4xl lg:text-5xl font-black text-slate-900 tracking-tight leading-[1.14]">
                 {isHindi ? (
                   <>
                     फोन से चलाएं पूरा किराना POS।{" "}
-                    <span className="text-emerald-700">स्टॉक और मुनाफा अपने हाथ में।</span>
+                    <span className="bg-gradient-to-r from-emerald-700 via-teal-600 to-emerald-600 bg-clip-text text-transparent">
+                      स्टॉक और मुनाफा अपने हाथ में।
+                    </span>
                   </>
                 ) : (
                   <>
                     Run Your Kirana POS on Your Phone.{" "}
-                    <span className="text-emerald-700">Zero Stockouts. Zero Expiry Loss.</span>
+                    <span className="bg-gradient-to-r from-emerald-700 via-teal-600 to-emerald-600 bg-clip-text text-transparent">
+                      Zero Stockouts. Zero Expiry Loss.
+                    </span>
                   </>
                 )}
               </h1>
@@ -308,14 +500,14 @@ export default function LandingView({
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                 <button
                   onClick={onStartFree}
-                  className="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-2xl bg-[#047857] hover:bg-[#065f46] text-white text-sm font-bold shadow-lg shadow-emerald-900/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="ks-btn-primary w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-2xl bg-[#047857] hover:bg-[#065f46] text-white text-sm font-bold shadow-lg shadow-emerald-900/15 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>{isHindi ? "मुफ़्त स्टोर अकाउंट बनाएं" : "Create Free Store Account"}</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
                 <button
                   onClick={onSignIn}
-                  className="w-full sm:w-auto min-h-[46px] px-5 py-3 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold transition-all flex items-center justify-center cursor-pointer"
+                  className="ks-btn-secondary w-full sm:w-auto min-h-[46px] px-5 py-3 rounded-2xl bg-white border border-slate-300 text-slate-800 text-sm font-bold flex items-center justify-center cursor-pointer"
                 >
                   <span>{isHindi ? "स्टोर में साइन इन करें" : "Sign In to Store"}</span>
                 </button>
@@ -338,26 +530,72 @@ export default function LandingView({
               </div>
             </div>
 
-            {/* Right Interactive Dashboard Preview Card (Light Crisp Surface) */}
-            <div className="lg:col-span-6">
-              <div className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-xl shadow-slate-200/70 space-y-4">
-                {/* Preview Header */}
+            {/* Right Interactive Dashboard Preview Card (Sleek SaaS App Window) */}
+            <div ref={heroRef} className={`lg:col-span-6 ks-reveal ${heroVisible ? "is-visible" : ""}`}>
+              <div className="rounded-3xl bg-white border border-slate-200/90 shadow-2xl shadow-emerald-950/10 overflow-hidden hover:border-emerald-300/80 transition-colors duration-300">
+                {/* Browser/App Window Top Bar */}
+                <div className="px-3 sm:px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-400/80 shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80 shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80 shrink-0" />
+                    <span className="ml-1.5 text-[11px] font-semibold text-slate-500 truncate whitespace-nowrap">
+                      kiranastock.ai<span className="hidden sm:inline"> • Live POS Demo</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoExtraSales((prev) => prev + 145);
+                      setDemoFlash(true);
+                      setTimeout(() => setDemoFlash(false), 1200);
+                    }}
+                    className="ks-btn-secondary px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[10px] sm:text-[11px] font-bold text-emerald-700 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {demoFlash ? "✓ +₹145 (+5 XP)" : "⚡ +₹145 Sale"}
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-5 space-y-4">
+                {/* Preview Header + Interactive View Tabs */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
                       <Store className="w-4 h-4" />
                     </div>
-                    <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                      Shree Ganesh Kirana Store
-                    </span>
+                    <div className="min-w-0">
+                      <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
+                        Shree Ganesh Kirana Store
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        Interactive Demo Preview
+                      </span>
+                    </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 shrink-0">
-                    🔥 7d Streak • L3 Vyapari
-                  </span>
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                    {[
+                      { id: "overview", label: "Overview" },
+                      { id: "chart", label: "7d Sales" },
+                      { id: "fefo", label: "FEFO" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPreviewTab(tab.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all duration-200 cursor-pointer ${
+                          previewTab === tab.id
+                            ? "bg-white text-emerald-700 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Delivery Alert + Interactive WhatsApp PO Trigger */}
-                <div className="rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50/70 border border-emerald-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="ks-widget rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50/70 border border-emerald-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start sm:items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
                       <Rocket className="w-4 h-4 -rotate-45" />
@@ -374,53 +612,147 @@ export default function LandingView({
                   <button
                     type="button"
                     onClick={() => setPoSheetOpen(true)}
-                    className="w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    className="ks-btn-primary w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>WhatsApp PO</span>
                   </button>
                 </div>
 
-                {/* 3 KPI Stat Cards (Stacked on Mobile, 3-col on sm+) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
-                    <div className="text-[11px] text-slate-500 font-semibold">Inventory Value</div>
-                    <div className="text-lg font-black text-slate-900 mt-0.5">₹27,536</div>
-                    <div className="text-[11px] text-emerald-600 font-bold mt-0.5">
-                      ↑ 12% this week
-                    </div>
-                  </div>
-                  <div className="bg-rose-50/60 p-3.5 rounded-2xl border border-rose-200/70">
-                    <div className="text-[11px] text-rose-700 font-semibold">Running Low</div>
-                    <div className="text-lg font-black text-rose-600 mt-0.5">6 items</div>
-                    <div className="text-[11px] text-rose-500 font-bold mt-0.5">
-                      ≤ 2 days stock left
-                    </div>
-                  </div>
-                  <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
-                    <div className="text-[11px] text-slate-500 font-semibold">Today&apos;s Sales</div>
-                    <div className="text-lg font-black text-slate-900 mt-0.5">₹10,007</div>
-                    <div className="text-[11px] text-emerald-600 font-bold mt-0.5">
-                      ↑ 26% vs yesterday
-                    </div>
-                  </div>
-                </div>
+                {/* Tab Content Container (Fixed Smooth Min-Height to Prevent Layout Jump) */}
+                <div className="min-h-[168px] flex flex-col justify-between gap-3">
+                  {previewTab === "overview" && (
+                    <>
+                      {/* 3 KPI Stat Cards with Count-Up */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="ks-widget bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
+                          <div className="text-[11px] text-slate-500 font-semibold">Inventory Value</div>
+                          <div className="text-lg font-black text-slate-900 mt-0.5">
+                            <CountUpValue target={27536} prefix="₹" active={heroVisible} />
+                          </div>
+                          <div className="text-[11px] text-emerald-600 font-bold mt-0.5">
+                            ↑ 12% this week
+                          </div>
+                        </div>
+                        <div className="ks-widget bg-rose-50/60 p-3.5 rounded-2xl border border-rose-200/70">
+                          <div className="text-[11px] text-rose-700 font-semibold">Running Low</div>
+                          <div className="text-lg font-black text-rose-600 mt-0.5">
+                            <CountUpValue target={6} suffix=" items" duration={500} active={heroVisible} />
+                          </div>
+                          <div className="text-[11px] text-rose-500 font-bold mt-0.5">
+                            ≤ 2 days stock left
+                          </div>
+                        </div>
+                        <div className="ks-widget bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
+                          <div className="text-[11px] text-slate-500 font-semibold">Today&apos;s Sales</div>
+                          <div className="text-lg font-black text-slate-900 mt-0.5 font-tabular">
+                            {demoExtraSales > 0 ? (
+                              `₹${(10007 + demoExtraSales).toLocaleString("en-IN")}`
+                            ) : (
+                              <CountUpValue target={10007} prefix="₹" active={heroVisible} />
+                            )}
+                          </div>
+                          <div className="text-[11px] text-emerald-600 font-bold mt-0.5">
+                            ↑ 26% vs yesterday
+                          </div>
+                        </div>
+                      </div>
 
-                {/* FEFO Clearance Pill */}
-                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-start sm:items-center gap-2.5">
-                    <Package className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
-                    <span className="text-xs font-semibold text-slate-800">
-                      FEFO Active: Amul Milk LOT-M24A picked first (Exp: 2 days)
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full w-fit shrink-0">
-                    Saved ₹650
-                  </span>
+                      {/* FEFO Clearance Pill */}
+                      <div className="ks-widget rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-start sm:items-center gap-2.5">
+                          <Package className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+                          <span className="text-xs font-semibold text-slate-800">
+                            FEFO Active: Amul Milk LOT-M24A picked first (Exp: 2 days)
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full w-fit shrink-0">
+                          Saved ₹650
+                        </span>
+                      </div>
+                    </>
+                  )}
+
+                  {previewTab === "chart" && (
+                    <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800">
+                          7-Day Store Sales (Demo Data)
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          {DEMO_WEEKLY_SALES[hoveredBarIdx]?.day}: ₹
+                          {DEMO_WEEKLY_SALES[hoveredBarIdx]?.rev.toLocaleString("en-IN")} •{" "}
+                          {DEMO_WEEKLY_SALES[hoveredBarIdx]?.bills} bills
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-7 gap-2 items-end h-28 pt-3">
+                        {DEMO_WEEKLY_SALES.map((d, idx) => {
+                          const pct = Math.round((d.rev / 10500) * 100);
+                          const isSelected = hoveredBarIdx === idx;
+                          return (
+                            <button
+                              key={d.day}
+                              type="button"
+                              onMouseEnter={() => setHoveredBarIdx(idx)}
+                              onClick={() => setHoveredBarIdx(idx)}
+                              className="flex flex-col items-center gap-1.5 h-full justify-end group cursor-pointer"
+                            >
+                              <div className="w-full flex-1 flex items-end justify-center">
+                                <div
+                                  style={{ height: `${pct}%` }}
+                                  className={`ks-bar w-full max-w-[26px] rounded-t-lg transition-all duration-300 ${
+                                    isSelected
+                                      ? "bg-emerald-600 shadow-sm shadow-emerald-500/30"
+                                      : "bg-emerald-200 group-hover:bg-emerald-400"
+                                  }`}
+                                />
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  isSelected ? "text-emerald-700" : "text-slate-500"
+                                }`}
+                              >
+                                {d.day}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {previewTab === "fefo" && (
+                    <div className="space-y-2">
+                      {DEMO_FEFO_QUEUE.map((row) => (
+                        <div
+                          key={row.batch}
+                          className="ks-widget p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{row.name}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {row.batch} • {row.qty}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                              row.tone === "rose"
+                                ? "bg-rose-100 text-rose-700"
+                                : row.tone === "amber"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-700"
+                            }`}
+                          >
+                            {row.exp}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Beat Zepto/Blinkit Free 500m Delivery Pill */}
-                <div className="rounded-2xl bg-blue-50/80 border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="ks-widget rounded-2xl bg-blue-50/80 border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-800">
                     🚲 <b>Free 500m Delivery</b> on ₹200+ orders — Beat Quick Commerce (₹0 fee)
                   </div>
@@ -428,16 +760,35 @@ export default function LandingView({
                     ₹0 API Cost
                   </span>
                 </div>
+                </div>
               </div>
             </div>
+          </div>
+
+          {/* Quick-Commerce Shield Value Strip */}
+          <div className="mt-10 sm:mt-14 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[
+              { stat: "0% Commission", sub: "Keep 100% of every sale vs delivery apps" },
+              { stat: "500m Free Delivery", sub: "Turn ₹200+ neighborhood bills into loyal VIPs" },
+              { stat: "< 2s Phone POS", sub: "Multi-item search, SKU & barcode scan" },
+              { stat: "Auto FEFO Guard", sub: "Flags expired batches before billing" },
+            ].map((item) => (
+              <div
+                key={item.stat}
+                className="ks-widget rounded-2xl bg-white/90 border border-slate-200/90 px-4 py-3.5 shadow-2xs"
+              >
+                <div className="text-sm sm:text-base font-black text-emerald-700">{item.stat}</div>
+                <div className="text-[11px] sm:text-xs text-slate-600 mt-0.5">{item.sub}</div>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* 3. Features Grid with Visual Cue Snippets */}
-      <section id="features" className="py-12 sm:py-20 bg-slate-50 border-y border-slate-200/70">
+      <section id="features" ref={featuresRef} className="py-12 sm:py-20 bg-slate-50 border-y border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
+          <div className={`text-center max-w-2xl mx-auto mb-8 sm:mb-12 ks-reveal ${featuresVisible ? "is-visible" : ""}`}>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
               Everything Your Kirana Needs
             </span>
@@ -451,16 +802,17 @@ export default function LandingView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {FEATURES.map((f) => {
+            {FEATURES.map((f, idx) => {
               const Icon = f.icon;
               return (
                 <div
                   key={f.title}
-                  className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-emerald-200 transition-all flex flex-col justify-between gap-4"
+                  style={{ "--ks-delay": `${idx * 60}ms` }}
+                  className={`ks-card ks-reveal ${featuresVisible ? "is-visible" : ""} bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between gap-4`}
                 >
                   <div>
                     <div
-                      className={`w-11 h-11 rounded-xl ${f.color} flex items-center justify-center mb-3.5`}
+                      className={`ks-card-icon w-11 h-11 rounded-xl ${f.color} flex items-center justify-center mb-3.5`}
                     >
                       <Icon className="w-5 h-5" />
                     </div>
@@ -483,9 +835,9 @@ export default function LandingView({
       </section>
 
       {/* 4. How It Works */}
-      <section id="how-it-works" className="py-12 sm:py-20 bg-white">
+      <section id="how-it-works" ref={stepsRef} className="py-12 sm:py-20 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-xl mx-auto mb-8 sm:mb-12">
+          <div className={`text-center max-w-xl mx-auto mb-8 sm:mb-12 ks-reveal ${stepsVisible ? "is-visible" : ""}`}>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
               3 Simple Steps
             </span>
@@ -511,12 +863,13 @@ export default function LandingView({
                 title: "Reorder on Time via WhatsApp",
                 desc: "Follow AI reorder alerts and send 1-click WhatsApp POs before best-sellers hit zero.",
               },
-            ].map((item) => (
+            ].map((item, idx) => (
               <div
                 key={item.step}
-                className="p-5 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200/80"
+                style={{ "--ks-delay": `${idx * 80}ms` }}
+                className={`ks-card ks-reveal ${stepsVisible ? "is-visible" : ""} p-5 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200/80`}
               >
-                <div className="text-2xl sm:text-3xl font-black text-emerald-600/30 mb-1.5">
+                <div className="ks-card-icon inline-block text-2xl sm:text-3xl font-black text-emerald-600/35 mb-1.5">
                   {item.step}
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
@@ -529,9 +882,204 @@ export default function LandingView({
         </div>
       </section>
 
+      {/* 4.5 Seller Trust & Shopkeeper Feedback */}
+      <section id="trust" ref={trustRef} className="py-12 sm:py-20 bg-slate-50 border-t border-slate-200/70">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className={`text-center max-w-2xl mx-auto ks-reveal ${trustVisible ? "is-visible" : ""}`}>
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+              Built on Seller Trust
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+              Why Indian Kirana Owners Trust KiranaStock AI
+            </h2>
+            <p className="text-sm text-slate-600 mt-2">
+              Your store data stays 100% private to your account—no third-party ads, no hidden
+              commissions, and full Indian compliance.
+            </p>
+          </div>
+
+          {/* 4 Trust Pillars */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            {[
+              {
+                icon: Lock,
+                title: "100% Isolated Cloud",
+                desc: "Every shopkeeper has a private Firebase folder—other stores never see your prices or sales.",
+              },
+              {
+                icon: ShieldCheck,
+                title: "DPDP Act 2023 Ready",
+                desc: "Built for Indian retail privacy with Owner PIN protection on voiding bills & deleting CRM.",
+              },
+              {
+                icon: Smartphone,
+                title: "Zero Commission POS",
+                desc: "Keep 100% of every ₹100 sold—unlike quick-commerce apps that charge 15–25%.",
+              },
+              {
+                icon: Languages,
+                title: "14+ Indian Languages",
+                desc: "Switch between English, Hindi, Hinglish, Marathi, Tamil, Telugu, Gujarati & more.",
+              },
+            ].map((pillar, idx) => {
+              const Icon = pillar.icon;
+              return (
+                <div
+                  key={pillar.title}
+                  style={{ "--ks-delay": `${idx * 50}ms` }}
+                  className={`ks-widget ks-reveal ${trustVisible ? "is-visible" : ""} bg-white p-4 rounded-2xl border border-slate-200/90 flex items-start gap-3`}
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                    <Icon className="w-4.5 h-4.5" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{pillar.title}</div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed mt-0.5">{pillar.desc}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Pilot Store Stories */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+            {PILOT_TESTIMONIALS.map((t, idx) => (
+              <div
+                key={t.name}
+                style={{ "--ks-delay": `${idx * 70}ms` }}
+                className={`ks-card ks-reveal ${trustVisible ? "is-visible" : ""} bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between gap-4`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-0.5 text-amber-400">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star key={s} className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                      ))}
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                      Pilot Store Story
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Quote className="w-4 h-4 text-emerald-200 mb-1" />
+                    <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
+                      &ldquo;{t.quote}&rdquo;
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{t.name}</div>
+                    <div className="text-[11px] text-slate-500">{t.store}</div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold shrink-0">
+                    {t.badge}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Interactive Shopkeeper Feedback Box */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xs max-w-3xl mx-auto">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  Share Your Feedback or Feature Request
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Tell us what would make KiranaStock AI even better for your shop.
+                </p>
+              </div>
+              <div className="flex items-center gap-1" aria-label="Rate KiranaStock AI">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setFbRating(star)}
+                    className="p-1 cursor-pointer transition-transform hover:scale-110 active:scale-95"
+                    aria-label={`Rate ${star} stars`}
+                  >
+                    <Star
+                      className={`w-5 h-5 ${
+                        star <= fbRating
+                          ? "fill-amber-400 text-amber-500"
+                          : "text-slate-300"
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form onSubmit={handleFeedbackSubmit} className="pt-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={fbStore}
+                  onChange={(e) => setFbStore(e.target.value)}
+                  placeholder="Your Store Name & City (optional)"
+                  className="sm:col-span-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+                <input
+                  type="text"
+                  required
+                  value={fbComment}
+                  onChange={(e) => setFbComment(e.target.value)}
+                  placeholder="Write your feedback or suggestion..."
+                  className="sm:col-span-2 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-[11px] font-semibold text-emerald-700">
+                  {fbSubmitted && "✓ Thank you! Your feedback has been saved."}
+                </div>
+                <button
+                  type="submit"
+                  className="ks-btn-primary px-4 py-2 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Submit Feedback</span>
+                </button>
+              </div>
+            </form>
+
+            {userFeedbacks.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
+                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  Your Recent Feedback
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {userFeedbacks.map((fb) => (
+                    <div
+                      key={fb.id}
+                      className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 truncate">{fb.store}</span>
+                        <span className="text-[10px] font-bold text-amber-600 shrink-0">
+                          {"★".repeat(fb.rating)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 mt-1">{fb.comment}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* 5. Pricing / Free Plan */}
-      <section id="pricing" className="py-14 sm:py-16 bg-[#0d1527] text-white">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+      <section id="pricing" ref={pricingRef} className="relative overflow-hidden py-14 sm:py-16 bg-[#0d1527] text-white">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[620px] h-[340px] rounded-full bg-emerald-500/15 blur-3xl"
+        />
+        <div className={`relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center ks-reveal ${pricingVisible ? "is-visible" : ""}`}>
           <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
             Free Launch Plan
           </span>
@@ -543,7 +1091,7 @@ export default function LandingView({
             Indian language support, and XP rewards.
           </p>
 
-          <div className="mt-7 bg-white/5 border border-white/10 rounded-3xl p-5 sm:p-8 max-w-lg mx-auto text-left">
+          <div className="ks-widget mt-7 bg-white/5 border border-white/10 rounded-3xl p-5 sm:p-8 max-w-lg mx-auto text-left">
             <div className="flex items-baseline justify-between border-b border-white/10 pb-4 mb-4">
               <div>
                 <div className="text-base font-bold">Kirana Store Starter</div>
@@ -571,7 +1119,7 @@ export default function LandingView({
 
             <button
               onClick={onStartFree}
-              className="w-full min-h-[46px] py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="ks-btn-primary w-full min-h-[46px] py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Create Free Store Account</span>
               <ArrowRight className="w-4 h-4" />
@@ -581,9 +1129,9 @@ export default function LandingView({
       </section>
 
       {/* 6. FAQ Section */}
-      <section id="faq" className="py-12 sm:py-20 bg-white">
+      <section id="faq" ref={faqRef} className="py-12 sm:py-20 bg-white">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8 sm:mb-10">
+          <div className={`text-center mb-8 sm:mb-10 ks-reveal ${faqVisible ? "is-visible" : ""}`}>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
               Frequently Asked Questions
             </h2>
@@ -595,7 +1143,10 @@ export default function LandingView({
               return (
                 <div
                   key={item.q}
-                  className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+                  style={{ "--ks-delay": `${idx * 50}ms` }}
+                  className={`ks-widget ks-reveal ${faqVisible ? "is-visible" : ""} rounded-2xl border ${
+                    isOpen ? "border-emerald-200 bg-emerald-50/25" : "border-slate-200 bg-slate-50/50"
+                  } overflow-hidden`}
                 >
                   <button
                     onClick={() => setOpenFaq(isOpen ? -1 : idx)}
@@ -604,15 +1155,21 @@ export default function LandingView({
                     <span className="text-sm font-bold text-slate-900">{item.q}</span>
                     <ChevronDown
                       className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
-                        isOpen ? "rotate-180" : ""
+                        isOpen ? "rotate-180 text-emerald-700" : ""
                       }`}
                     />
                   </button>
-                  {isOpen && (
-                    <div className="px-4 sm:px-5 pb-4 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
-                      {item.a}
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-240 ease-out ${
+                      isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="px-4 sm:px-5 pb-4 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                        {item.a}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}
@@ -645,7 +1202,7 @@ export default function LandingView({
                   rel="noopener noreferrer"
                   aria-label="Instagram"
                   title="Follow KiranaStock on Instagram"
-                  className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center hover:border-pink-300 hover:shadow-xs transition-all"
+                  className="ks-icon-btn w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                 >
                   <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none">
                     <defs>
@@ -675,7 +1232,7 @@ export default function LandingView({
                   rel="noopener noreferrer"
                   aria-label="Facebook"
                   title="Follow KiranaStock on Facebook"
-                  className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center hover:border-blue-300 hover:shadow-xs transition-all"
+                  className="ks-icon-btn w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                 >
                   <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="#1877F2">
                     <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.43c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.249h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
@@ -688,7 +1245,7 @@ export default function LandingView({
                   rel="noopener noreferrer"
                   aria-label="YouTube"
                   title="Watch KiranaStock on YouTube"
-                  className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center hover:border-rose-300 hover:shadow-xs transition-all"
+                  className="ks-icon-btn w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                 >
                   <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
                     <path
@@ -830,7 +1387,7 @@ export default function LandingView({
                 <button
                   type="button"
                   onClick={handleCopyPo}
-                  className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="ks-btn-secondary flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {copiedPo ? (
                     <>
@@ -848,7 +1405,7 @@ export default function LandingView({
                   href={whatsappPreviewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  className="ks-btn-primary flex-1 min-h-[44px] px-4 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white text-xs font-bold flex items-center justify-center gap-1.5"
                 >
                   <span>Open in WhatsApp</span>
                   <ExternalLink className="w-3.5 h-3.5" />

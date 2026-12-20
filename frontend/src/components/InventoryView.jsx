@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Plus,
   Search,
@@ -16,6 +16,8 @@ import {
   Barcode,
   Calendar,
   Zap,
+  MoreVertical,
+  ScanBarcode,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 
@@ -23,6 +25,7 @@ export default function InventoryView({
   products,
   predictions,
   onOpenAddProduct,
+  onOpenScanGrn,
   onOpenEditProduct,
   onDeleteProduct,
   onQuickAdjustStock,
@@ -35,6 +38,15 @@ export default function InventoryView({
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [sortBy, setSortBy] = useState("urgency"); // 'urgency', 'stock_asc', 'name', 'value'
+  const [showAll, setShowAll] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const handleOutsideClick = () => setOpenMenuId(null);
+    document.addEventListener("click", handleOutsideClick);
+    return () => document.removeEventListener("click", handleOutsideClick);
+  }, [openMenuId]);
 
   // Extract unique categories
   const categories = useMemo(() => {
@@ -110,6 +122,11 @@ export default function InventoryView({
       });
   }, [enrichedProducts, searchQuery, selectedCategory, selectedStatus, sortBy]);
 
+  const isFiltering =
+    searchQuery.trim().length > 0 || selectedCategory !== "all" || selectedStatus !== "all";
+  const visibleProducts =
+    isFiltering || showAll ? filteredProducts : filteredProducts.slice(0, 10);
+
   return (
     <div className="space-y-6">
       {/* Top Header & Actions */}
@@ -136,13 +153,16 @@ export default function InventoryView({
             <span>Clearance Radar (दूध/ब्रेड)</span>
           </button>
 
-          <button
-            onClick={onOpenAddProduct}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold text-xs sm:text-sm shadow-2xs transition-all cursor-pointer hover:border-slate-400"
-          >
-            <Plus className="w-4 h-4 text-slate-600" />
-            <span>Add Item</span>
-          </button>
+          {onOpenScanGrn && (
+            <button
+              onClick={onOpenScanGrn}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold text-xs sm:text-sm shadow-2xs transition-all cursor-pointer"
+              title="Rapid barcode scan inbound queue (GRN)"
+            >
+              <ScanBarcode className="w-4 h-4 text-emerald-700" />
+              <span>Scan GRN</span>
+            </button>
+          )}
 
           <button
             onClick={onOpenAddProduct}
@@ -217,24 +237,38 @@ export default function InventoryView({
         </div>
 
         {/* Quick Summary Pill Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span>Showing <b>{filteredProducts.length}</b> of {products.length} products</span>
-          <span className="text-slate-300">•</span>
-          <span className="text-emerald-700 font-medium">Use +/- buttons to quickly update shelf counts</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Showing <b>{isFiltering || showAll ? filteredProducts.length : Math.min(10, filteredProducts.length)}</b> of {filteredProducts.length} matching products
+            </span>
+            <span className="text-slate-300">•</span>
+            <span className="text-emerald-700 font-medium">
+              {isFiltering
+                ? "Showing search results"
+                : "Search by name, SKU, or barcode to find any item"}
+            </span>
+          </div>
+          {!isFiltering && filteredProducts.length > 10 && (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+            >
+              {showAll ? "Show top 10 only" : `Show all (${filteredProducts.length})`}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Inventory Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto min-h-[180px]">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4">Product &amp; Category</th>
                 <th className="py-3 px-3">Current Stock</th>
-                <th className="py-3 px-3">Quick Adjust</th>
-                <th className="py-3 px-3">Safety Stock</th>
-                <th className="py-3 px-3">Lead Time</th>
                 <th className="py-3 px-3">Price &amp; Margin</th>
                 <th className="py-3 px-3">Health Status</th>
                 <th className="py-3 px-3">Expiry &amp; Barcode</th>
@@ -243,15 +277,15 @@ export default function InventoryView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredProducts.length === 0 ? (
+              {visibleProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     <p className="text-sm font-medium">No matching products found.</p>
                     <p className="text-xs mt-1">Try clearing search filters or add a new product.</p>
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((item) => {
+                visibleProducts.map((item, rowIdx) => {
                   const pred = item.prediction;
                   const marginPercent =
                     item.purchasePrice > 0
@@ -289,39 +323,6 @@ export default function InventoryView({
                             ~{pred.daysRemainingFormatted}
                           </div>
                         )}
-                      </td>
-
-                      {/* Quick Adjust +/- Buttons */}
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => onQuickAdjustStock(item.id, -1)}
-                            title="Decrease stock by 1"
-                            disabled={item.currentStock <= 0}
-                            className="w-6 h-6 flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 disabled:opacity-40 font-bold text-xs transition-colors"
-                          >
-                            -
-                          </button>
-                          <button
-                            onClick={() => onQuickAdjustStock(item.id, 1)}
-                            title="Increase stock by 1"
-                            className="w-6 h-6 flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </td>
-
-                      {/* Safety Stock / Min Stock */}
-                      <td className="py-3 px-3 text-slate-600">
-                        <div className="font-medium">{item.minStock} {item.unit}</div>
-                        <div className="text-[10px] text-slate-400">Min Buffer</div>
-                      </td>
-
-                      {/* Lead Time */}
-                      <td className="py-3 px-3 text-slate-600">
-                        <div className="font-medium">{item.deliveryDays} Day{item.deliveryDays > 1 ? "s" : ""}</div>
-                        <div className="text-[10px] text-slate-400">Delivery Time</div>
                       </td>
 
                       {/* Price & Margin */}
@@ -417,37 +418,82 @@ export default function InventoryView({
                         )}
                       </td>
 
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                      {/* Actions (3-Dot Dropdown Menu) */}
+                      <td className="py-3.5 px-4 text-right relative">
+                        <div className="relative inline-block text-left">
                           <button
-                            onClick={() => onOpenFefoModal(item)}
-                            title="Manage FEFO Batches & Shelf Guide"
-                            className="p-1.5 rounded-lg text-purple-600 hover:bg-purple-50 transition-colors"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuId(openMenuId === item.id ? null : item.id);
+                            }}
+                            aria-label="Product actions"
+                            title="More actions"
+                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                              openMenuId === item.id
+                                ? "bg-slate-100 text-slate-900"
+                                : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                            }`}
                           >
-                            <Layers className="w-4 h-4" />
+                            <MoreVertical className="w-4 h-4" />
                           </button>
-                          <button
-                            onClick={() => onOpenLogSale(item.id)}
-                            title="Log Sale for this product"
-                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition-colors"
-                          >
-                            <ShoppingBag className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => onOpenEditProduct(item)}
-                            title="Edit Product Details"
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => onDeleteProduct(item.id, item.name)}
-                            title="Delete Product"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+
+                          {openMenuId === item.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className={`absolute right-0 z-40 w-44 rounded-xl bg-white border border-slate-200 shadow-lg py-1 text-left ${
+                                visibleProducts.length > 2 && rowIdx >= visibleProducts.length - 2
+                                  ? "bottom-full mb-1"
+                                  : "top-full mt-1"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onOpenFefoModal(item);
+                                }}
+                                className="w-full px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-50 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Layers className="w-3.5 h-3.5 shrink-0" />
+                                <span>FEFO Batches</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onOpenLogSale(item.id);
+                                }}
+                                className="w-full px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                <span>Log Sale</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onOpenEditProduct(item);
+                                }}
+                                className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Edit Product</span>
+                              </button>
+                              <div className="my-1 border-t border-slate-100" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onDeleteProduct(item.id, item.name);
+                                }}
+                                className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Delete Product</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>

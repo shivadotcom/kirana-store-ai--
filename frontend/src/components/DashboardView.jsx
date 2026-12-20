@@ -87,13 +87,18 @@ export default function DashboardView({
     return { xPercent, yVal, units: d.units, rev: d.revenue };
   });
 
-  // SVG coordinate path string
-  // Let's use coordinate viewBox 0 0 600 170
-  const svgWidth = 600;
+  // SVG coordinate path string aligned strictly to bar centers (i + 0.5) / N
+  const svgWidth = 700;
+  const svgHeight = 100;
   const svgLinePoints = chartData.map((d, i) => {
-    const x = 40 + (i / (chartData.length - 1)) * (svgWidth - 80);
-    const y = chartHeight - (Math.min(d.units, maxUnitsScale) / maxUnitsScale) * (chartHeight - 30) - 15;
-    return { x, y };
+    const xPct = ((i + 0.5) / chartData.length) * 100;
+    const yPct = 100 - (Math.min(d.units, maxUnitsScale) / maxUnitsScale) * 100;
+    return {
+      x: (xPct / 100) * svgWidth,
+      y: (yPct / 100) * svgHeight,
+      xPct,
+      yPct,
+    };
   });
 
   const svgPathD = svgLinePoints.reduce((acc, pt, i) => {
@@ -444,88 +449,114 @@ export default function DashboardView({
               </div>
             </div>
 
-            {/* Dual Axis Chart Container */}
-            <div className="relative pt-2 pb-6 px-1">
-              {/* Dual Y-Axes labels */}
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono mb-1">
-                <span>₹12k</span>
-                <span>250</span>
-              </div>
-              <div className="border-b border-dashed border-slate-100 my-1"></div>
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono mb-1">
-                <span>₹9k</span>
-                <span>200</span>
-              </div>
-              <div className="border-b border-dashed border-slate-100 my-1"></div>
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono mb-1">
-                <span>₹6k</span>
-                <span>150</span>
-              </div>
-              <div className="border-b border-dashed border-slate-100 my-1"></div>
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono mb-1">
-                <span>₹3k</span>
-                <span>100</span>
-              </div>
-              <div className="border-b border-dashed border-slate-100 my-1"></div>
-              <div className="flex justify-between text-[11px] text-slate-400 font-mono mb-1">
-                <span>₹0</span>
-                <span>0</span>
-              </div>
+            {/* Dual Axis Chart Container (Responsive & Mobile-Safe) */}
+            <div className="pt-2">
+              <div className="flex items-stretch gap-1.5 sm:gap-2">
+                {/* Left Y-Axis (Revenue) */}
+                <div className="w-8 sm:w-10 h-44 sm:h-48 flex flex-col justify-between text-[10px] sm:text-[11px] text-slate-400 font-mono text-right shrink-0 select-none">
+                  <span>₹12k</span>
+                  <span>₹9k</span>
+                  <span>₹6k</span>
+                  <span>₹3k</span>
+                  <span>₹0</span>
+                </div>
 
-              {/* Chart Render Area */}
-              <div className="absolute inset-x-12 top-6 bottom-8 flex items-end justify-between">
-                {/* Bars */}
-                {chartData.map((d, i) => {
-                  const barHeightPct = Math.min(100, Math.max(14, (d.revenue / maxRevScale) * 100));
-                  return (
+                {/* Plot Area */}
+                <div className="relative flex-1 h-44 sm:h-48">
+                  {/* Horizontal Gridlines aligned to 0/25/50/75/100% */}
+                  {[0, 25, 50, 75, 100].map((pct) => (
                     <div
-                      key={i}
-                      className="flex-1 flex flex-col items-center justify-end h-full group relative mx-1"
-                    >
-                      {/* Tooltip */}
-                      <div className="absolute -top-12 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[10px] rounded-lg py-1 px-2 pointer-events-none whitespace-nowrap z-30 shadow-md">
-                        <div className="font-bold">{d.label}</div>
-                        <div>Revenue: {formatINR(d.revenue)}</div>
-                        <div className="text-emerald-300">Units: {d.units}</div>
-                      </div>
-
-                      {/* Rounded Bar */}
-                      <div
-                        style={{ height: `${barHeightPct}%` }}
-                        className="w-full max-w-[42px] rounded-t-xl bg-gradient-to-t from-[#059669] to-[#14b8a6] opacity-90 group-hover:opacity-100 transition-all shadow-xs"
-                      ></div>
-                    </div>
-                  );
-                })}
-
-                {/* Overlaid SVG Spline for Units Sold */}
-                <svg
-                  className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
-                  viewBox={`0 0 ${svgWidth} ${chartHeight}`}
-                  preserveAspectRatio="none"
-                >
-                  <path
-                    d={svgPathD}
-                    fill="none"
-                    stroke="#10b981"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  {svgLinePoints.map((pt, i) => (
-                    <g key={i}>
-                      <circle cx={pt.x} cy={pt.y} r="5" fill="#ffffff" stroke="#059669" strokeWidth="2.5" />
-                    </g>
+                      key={pct}
+                      style={{ top: `${pct}%` }}
+                      className={`absolute inset-x-0 border-b ${
+                        pct === 100 ? "border-slate-200" : "border-dashed border-slate-100"
+                      }`}
+                    />
                   ))}
-                </svg>
+
+                  {/* Bars (Strictly bounded inside h-full above ₹0 baseline) */}
+                  <div className="relative z-10 grid grid-cols-7 h-full items-end">
+                    {chartData.map((d, i) => {
+                      const barHeightPct =
+                        d.revenue > 0
+                          ? Math.min(100, Math.max(8, (d.revenue / maxRevScale) * 100))
+                          : 0;
+                      return (
+                        <div
+                          key={i}
+                          className="flex flex-col items-center justify-end h-full group relative px-0.5 sm:px-1.5"
+                        >
+                          {/* Tooltip */}
+                          <div className="absolute -top-12 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[10px] rounded-lg py-1 px-2 pointer-events-none whitespace-nowrap z-30 shadow-md">
+                            <div className="font-bold">{d.label}</div>
+                            <div>Revenue: {formatINR(d.revenue)}</div>
+                            <div className="text-emerald-300">Units: {d.units}</div>
+                          </div>
+
+                          {/* Rounded Bar */}
+                          <div
+                            style={{ height: `${barHeightPct}%` }}
+                            className="w-full max-w-[38px] rounded-t-lg sm:rounded-t-xl bg-gradient-to-t from-[#059669] to-[#14b8a6] opacity-90 group-hover:opacity-100 transition-all shadow-xs"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Overlaid SVG Spline Line (non-scaling-stroke prevents distortion) */}
+                  <svg
+                    className="absolute inset-0 z-20 w-full h-full pointer-events-none overflow-visible"
+                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                    preserveAspectRatio="none"
+                  >
+                    <path
+                      d={svgPathD}
+                      fill="none"
+                      stroke="#10b981"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+
+                  {/* Crisp HTML Circle Dots (Always perfectly round on mobile & desktop) */}
+                  <div className="absolute inset-0 z-20 pointer-events-none">
+                    {svgLinePoints.map((pt, i) => (
+                      <span
+                        key={i}
+                        style={{ left: `${pt.xPct}%`, top: `${pt.yPct}%` }}
+                        className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-[#059669] shadow-2xs"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Right Y-Axis (Units) */}
+                <div className="w-7 sm:w-9 h-44 sm:h-48 flex flex-col justify-between text-[10px] sm:text-[11px] text-slate-400 font-mono text-left shrink-0 select-none">
+                  <span>250</span>
+                  <span>200</span>
+                  <span>150</span>
+                  <span>100</span>
+                  <span>0</span>
+                </div>
               </div>
 
-              {/* X-Axis Day Labels */}
-              <div className="flex justify-between pl-12 pr-12 text-[11px] font-semibold text-slate-600 mt-4">
-                {chartData.map((d, i) => (
-                  <span key={i} className="text-center">
-                    {d.label}
-                  </span>
-                ))}
+              {/* X-Axis Day Labels (Strictly below plot area, exact column alignment) */}
+              <div className="flex items-center gap-1.5 sm:gap-2 mt-2.5">
+                <div className="w-8 sm:w-10 shrink-0" />
+                <div className="flex-1 grid grid-cols-7 text-[10px] sm:text-[11px] font-semibold text-slate-600">
+                  {chartData.map((d, i) => {
+                    const parts = String(d.label || "").split(" ");
+                    const dayNum = parts[1] || d.label;
+                    return (
+                      <span key={i} className="text-center whitespace-nowrap">
+                        <span className="sm:hidden">{dayNum}</span>
+                        <span className="hidden sm:inline">{d.label}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="w-7 sm:w-9 shrink-0" />
               </div>
             </div>
           </div>

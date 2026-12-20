@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: #f8fafc;
     color: #0f172a;
@@ -10,5 +14,246 @@
 
   .font-tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* =========================================================
+   KiranaStock Landing Micro-Animations (GPU & Reduced-Motion Safe)
+   ========================================================= */
+@layer utilities {
+  .ks-ease {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-duration: 240ms;
+  }
+
+  /* Primary Green CTA (Pop + Emerald Glow Behind) */
+  .ks-btn-primary {
+    position: relative;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 220ms ease-out;
+    will-change: transform;
+  }
+  @media (hover: hover) {
+    .ks-btn-primary:hover {
+      z-index: 10;
+      transform: translateY(-3px) scale(1.035);
+      box-shadow: 0 14px 32px -6px rgba(16, 185, 129, 0.45),
+        0 0 24px 2px rgba(16, 185, 129, 0.25),
+        0 0 0 3px rgba(16, 185, 129, 0.16);
+    }
+  }
+  .ks-btn-primary:focus-visible {
+    z-index: 10;
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 12px 28px -6px rgba(16, 185, 129, 0.42),
+      0 0 22px 2px rgba(16, 185, 129, 0.22),
+      0 0 0 3px rgba(16, 185, 129, 0.22);
+    outline: none;
+  }
+  .ks-btn-primary:active {
+    transform: translateY(0) scale(0.97);
+    box-shadow: 0 0 24px 4px rgba(16, 185, 129, 0.32),
+      0 0 0 4px rgba(16, 185, 129, 0.24);
+  }
+
+  /* Secondary Button (Pop + Soft Glow Behind) */
+  .ks-btn-secondary {
+    position: relative;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms ease-out,
+      background-color 220ms ease-out;
+    will-change: transform;
+  }
+  @media (hover: hover) {
+    .ks-btn-secondary:hover {
+      z-index: 10;
+      transform: translateY(-2px) scale(1.03);
+      border-color: rgba(16, 185, 129, 0.65);
+      background-color: rgba(236, 253, 245, 0.78);
+      box-shadow: 0 12px 26px -8px rgba(16, 185, 129, 0.32),
+        0 0 20px 1px rgba(16, 185, 129, 0.18),
+        0 0 0 3px rgba(16, 185, 129, 0.12);
+    }
+  }
+  .ks-btn-secondary:focus-visible {
+    z-index: 10;
+    transform: translateY(-2px) scale(1.025);
+    border-color: rgba(16, 185, 129, 0.65);
+    box-shadow: 0 10px 24px -8px rgba(16, 185, 129, 0.3),
+      0 0 18px 1px rgba(16, 185, 129, 0.18),
+      0 0 0 3px rgba(16, 185, 129, 0.18);
+    outline: none;
+  }
+  .ks-btn-secondary:active {
+    transform: scale(0.97);
+    box-shadow: 0 0 18px 2px rgba(16, 185, 129, 0.28),
+      0 0 0 3px rgba(16, 185, 129, 0.2);
+  }
+
+  /* Feature / Step / Testimonial Cards (Pop Out + Ambient Glow Behind) */
+  .ks-card {
+    position: relative;
+    transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 240ms ease-out;
+    will-change: transform;
+  }
+  @media (hover: hover) {
+    .ks-card:hover {
+      z-index: 10;
+      transform: translateY(-6px) scale(1.03);
+      border-color: rgba(16, 185, 129, 0.6);
+      box-shadow: 0 22px 42px -12px rgba(15, 23, 42, 0.12),
+        0 0 32px -2px rgba(16, 185, 129, 0.3),
+        0 0 0 2px rgba(16, 185, 129, 0.14);
+    }
+    .ks-card:hover .ks-card-icon {
+      transform: scale(1.12);
+    }
+  }
+  .ks-card:focus-within {
+    z-index: 10;
+    transform: translateY(-4px) scale(1.025);
+    border-color: rgba(16, 185, 129, 0.58);
+    box-shadow: 0 18px 36px -12px rgba(15, 23, 42, 0.12),
+      0 0 28px -2px rgba(16, 185, 129, 0.26);
+  }
+  .ks-card:active {
+    transform: translateY(-1px) scale(0.985);
+    box-shadow: 0 0 26px 2px rgba(16, 185, 129, 0.28);
+  }
+  .ks-card-icon {
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Dashboard Widgets, KPIs, FAQ items (Pop + Glow Behind) */
+  .ks-widget {
+    position: relative;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 220ms ease-out,
+      background-color 220ms ease-out;
+  }
+  @media (hover: hover) {
+    .ks-widget:hover {
+      z-index: 10;
+      transform: translateY(-3px) scale(1.03);
+      border-color: rgba(16, 185, 129, 0.55);
+      box-shadow: 0 14px 28px -10px rgba(16, 185, 129, 0.34),
+        0 0 22px -2px rgba(16, 185, 129, 0.22),
+        0 0 0 2px rgba(16, 185, 129, 0.12);
+    }
+  }
+  .ks-widget:focus-within {
+    z-index: 10;
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.3),
+      0 0 20px -2px rgba(16, 185, 129, 0.2),
+      0 0 0 2px rgba(16, 185, 129, 0.14);
+  }
+  .ks-widget:active {
+    transform: scale(0.98);
+    box-shadow: 0 0 20px 2px rgba(16, 185, 129, 0.25);
+  }
+
+  /* Clickable Icons (Socials, Close, Language) */
+  .ks-icon-btn {
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 200ms ease-out,
+      background-color 200ms ease-out;
+  }
+  @media (hover: hover) {
+    .ks-icon-btn:hover {
+      transform: translateY(-1px) scale(1.04);
+      border-color: rgba(16, 185, 129, 0.48);
+      box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.22),
+        0 0 0 2px rgba(16, 185, 129, 0.1);
+    }
+  }
+  .ks-icon-btn:active {
+    transform: scale(0.97);
+  }
+
+  /* Animated Navigation Link Underline */
+  .ks-nav-link {
+    position: relative;
+    transition: color 200ms ease-out, transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ks-nav-link::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 2px;
+    height: 2px;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #059669, #14b8a6);
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (hover: hover) {
+    .ks-nav-link:hover {
+      color: #047857;
+      transform: scale(1.03);
+    }
+    .ks-nav-link:hover::after {
+      transform: scaleX(1);
+    }
+  }
+  .ks-nav-link.is-active {
+    color: #047857;
+  }
+  .ks-nav-link.is-active::after {
+    transform: scaleX(1);
+  }
+  .ks-nav-link:active {
+    transform: scale(0.97);
+  }
+
+  /* Scroll Reveal (Fade + Gentle Slide Up) */
+  .ks-reveal {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition-delay: var(--ks-delay, 0ms);
+    will-change: opacity, transform;
+  }
+  .ks-reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Smooth Chart Bar Entrance */
+  .ks-bar {
+    transform-origin: bottom;
+    transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 200ms ease-out,
+      box-shadow 200ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .ks-btn-primary,
+  .ks-btn-secondary,
+  .ks-card,
+  .ks-card-icon,
+  .ks-widget,
+  .ks-icon-btn,
+  .ks-nav-link,
+  .ks-nav-link::after,
+  .ks-reveal,
+  .ks-bar {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
   }
 }

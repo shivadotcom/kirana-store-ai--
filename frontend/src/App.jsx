@@ -19,7 +19,9 @@ import FormulaModal from "./components/FormulaModal";
 import ClearanceRadarModal from "./components/ClearanceRadarModal";
 import FefoBatchModal from "./components/FefoBatchModal";
 import RewardsModal from "./components/RewardsModal";
+import ScanGrnDrawer from "./components/ScanGrnDrawer";
 import { deductStockFefo, addBatchFefo } from "./utils/fefoHelper";
+import { commitGrnBatch } from "./utils/inboundEngine";
 import {
   loadGamification,
   saveGamification,
@@ -160,6 +162,8 @@ export default function App() {
 
   const [isClearanceModalOpen, setIsClearanceModalOpen] = useState(false);
   const [isFefoModalOpen, setIsFefoModalOpen] = useState(false);
+  const [isGrnDrawerOpen, setIsGrnDrawerOpen] = useState(false);
+  const [processedGrnCommitIds, setProcessedGrnCommitIds] = useState([]);
   const [fefoProduct, setFefoProduct] = useState(null);
 
   // Gamification & Rewards State
@@ -232,6 +236,7 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await signOut(auth);
+      setShowAuth(false);
       setActiveTab("dashboard");
     } catch (err) {
       console.error("Logout failed:", err);
@@ -537,6 +542,29 @@ export default function App() {
     if (user) syncProduct(user.uid, updatedProduct).catch(console.error);
     setFefoProduct(updatedProduct);
     showToast(`Updated FEFO batches for "${updatedProduct.name}"!`);
+  };
+
+  // Idempotent Atomic GRN Inbound Commit
+  const handleCommitGrn = (queueRows, commitId) => {
+    const result = commitGrnBatch({
+      commitId,
+      processedCommitIds: processedGrnCommitIds,
+      storeProducts: products,
+      queueRows,
+    });
+    if (result.skippedDuplicate) {
+      showToast("GRN already committed (duplicate skipped).", "info");
+      return;
+    }
+    setProcessedGrnCommitIds(result.processedCommitIds);
+    setProducts(result.updatedProducts);
+    saveProducts(result.updatedProducts);
+    if (user) {
+      result.changedProducts.forEach((p) => syncProduct(user.uid, p).catch(console.error));
+      syncPublicStorefront(user.uid, profile, result.updatedProducts).catch(console.error);
+    }
+    const enrichNote = result.enrichmentQueued > 0 ? ` • ${result.enrichmentQueued} flagged Enrich later` : "";
+    showToast(`Committed ${result.committedCount} GRN item(s) to FEFO batches${enrichNote}!`);
   };
 
   // Import Sales CSV
@@ -1060,6 +1088,7 @@ export default function App() {
                 setEditingProduct(null);
                 setIsProductModalOpen(true);
               }}
+              onOpenScanGrn={() => setIsGrnDrawerOpen(true)}
               onMarkAsOrdered={handleMarkAsOrdered}
               onLoadStarterPack={handleLoadStarterPack}
               hinglishMode={hinglishMode}
@@ -1080,6 +1109,7 @@ export default function App() {
                 setEditingProduct(null);
                 setIsProductModalOpen(true);
               }}
+              onOpenScanGrn={() => setIsGrnDrawerOpen(true)}
               onOpenEditProduct={(prod) => {
                 setEditingProduct(prod);
                 setIsProductModalOpen(true);
@@ -1176,6 +1206,7 @@ export default function App() {
               onSaveProfile={handleSaveProfile}
               onResetSampleData={handleResetSampleData}
               onClearAllData={handleClearAllData}
+              onLogout={handleLogout}
               productsCount={products.length}
               salesCount={sales.length}
               currentLanguage={currentLanguage}
@@ -1279,6 +1310,13 @@ export default function App() {
           setIsLogSaleModalOpen(true);
         }}
         onApplyClearanceDiscount={handleApplyClearanceDiscount}
+      />
+
+      <ScanGrnDrawer
+        isOpen={isGrnDrawerOpen}
+        onClose={() => setIsGrnDrawerOpen(false)}
+        storeProducts={products}
+        onCommitGrn={handleCommitGrn}
       />
 
       <FefoBatchModal
