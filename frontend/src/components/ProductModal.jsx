@@ -11,7 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import { decodeBarcodeExpiry, getExpiryStatus } from "../utils/barcodeHelper";
-import { lookupBarcodeForInbound, searchCatalogWithRegion } from "../utils/inboundEngine";
+import { lookupBarcodeForInbound, lookupBarcodeOnline, searchCatalogWithRegion } from "../utils/inboundEngine";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
 
@@ -130,7 +130,7 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
     }));
   };
 
-  const handleBarcodeChange = (val) => {
+  const handleBarcodeChange = async (val) => {
     const updated = { ...formData, barcode: val };
     const catalogHit = lookupBarcodeForInbound(val, [], "all");
     const decoded = decodeBarcodeExpiry(val);
@@ -150,13 +150,50 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
         success: true,
         message: `Matched Master Catalog: ${catalogHit.name}`,
       });
-    } else if (decoded && decoded.expiryDate) {
+      setFormData(updated);
+      return;
+    }
+
+    if (decoded && decoded.expiryDate) {
       updated.expiryDate = decoded.expiryDate;
       setBarcodeFeedback({
         success: true,
         message: `Extracted expiry: ${decoded.expiryDate}`,
       });
-    } else if (val.trim()) {
+      setFormData(updated);
+      return;
+    }
+
+    setFormData(updated);
+
+    const cleaned = String(val || "").trim();
+    if (/^\d{8,14}$/.test(cleaned)) {
+      setBarcodeFeedback({
+        success: true,
+        message: `Looking up ${cleaned} in Open Food Facts...`,
+      });
+      const online = await lookupBarcodeOnline(cleaned);
+      if (online.found) {
+        setFormData((prev) => ({
+          ...prev,
+          barcode: cleaned,
+          name: online.name || prev.name,
+          category: online.category || prev.category,
+          unit: online.unit || prev.unit,
+          isFastExpirable: online.isFastExpirable ?? prev.isFastExpirable,
+        }));
+        setBarcodeFeedback({
+          success: true,
+          message: `Found online: ${online.name} — enter Cost, MRP & Expiry`,
+        });
+      } else {
+        setBarcodeFeedback({
+          success: false,
+          message: "Not in online database yet — enter name/expiry manually or search Google.",
+          googleUrl: `https://www.google.com/search?q=${encodeURIComponent(cleaned)}`,
+        });
+      }
+    } else if (cleaned) {
       setBarcodeFeedback({
         success: false,
         message: "Unknown barcode — pick expiry manually or use a preset.",
@@ -164,8 +201,6 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
     } else {
       setBarcodeFeedback(null);
     }
-
-    setFormData(updated);
   };
 
   const applyExpiryPreset = (days, label) => {
@@ -539,12 +574,24 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
 
               {barcodeFeedback && (
                 <div
-                  className={`text-[11px] font-medium flex items-center gap-1 ${
+                  className={`text-[11px] font-medium flex items-center justify-between gap-2 ${
                     barcodeFeedback.success ? "text-emerald-700" : "text-amber-700"
                   }`}
                 >
-                  <CheckCircle2 className="w-3 h-3 shrink-0" />
-                  <span>{barcodeFeedback.message}</span>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{barcodeFeedback.message}</span>
+                  </div>
+                  {barcodeFeedback.googleUrl && (
+                    <a
+                      href={barcodeFeedback.googleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 font-bold underline shrink-0"
+                    >
+                      Google ↗
+                    </a>
+                  )}
                 </div>
               )}
             </div>

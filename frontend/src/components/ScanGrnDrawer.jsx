@@ -12,6 +12,7 @@ import {
 import { MASTER_CATALOG_REGIONS } from "../data/masterCatalog";
 import {
   lookupBarcodeForInbound,
+  lookupBarcodeOnline,
   searchCatalogWithRegion,
   upsertGrnQueueRow,
 } from "../utils/inboundEngine";
@@ -61,7 +62,7 @@ export default function ScanGrnDrawer({
 
   if (!isOpen) return null;
 
-  const processBarcode = (rawCode) => {
+  const processBarcode = async (rawCode) => {
     const res = lookupBarcodeForInbound(rawCode, storeProducts, region);
     if (res.found) {
       setQueue((prev) =>
@@ -87,10 +88,43 @@ export default function ScanGrnDrawer({
       });
       setScanInput("");
       inputRef.current?.focus();
-    } else if (res.barcode) {
-      setUnknownBarcode(res.barcode);
-      setUnknownSheetOpen(true);
+      return;
+    }
+
+    if (res.barcode) {
+      setStatusMsg({
+        tone: "warn",
+        text: `Checking online database for ${res.barcode}...`,
+      });
       setScanInput("");
+      const online = await lookupBarcodeOnline(res.barcode);
+      if (online.found) {
+        setQueue((prev) =>
+          upsertGrnQueueRow(prev, {
+            barcode: online.barcode,
+            catalogSkuId: null,
+            storeProductId: null,
+            name: online.name,
+            category: online.category,
+            unit: online.unit,
+            quantity: 1,
+            purchasePrice: 0,
+            sellingPrice: 0,
+            expiryDate: "",
+            isFastExpirable: online.isFastExpirable,
+            needsEnrichment: true,
+            source: "openfoodfacts",
+          })
+        );
+        setStatusMsg({
+          tone: "success",
+          text: `Found online: "${online.name}" — enter Cost, MRP & Expiry`,
+        });
+        inputRef.current?.focus();
+      } else {
+        setUnknownBarcode(res.barcode);
+        setUnknownSheetOpen(true);
+      }
     }
   };
 

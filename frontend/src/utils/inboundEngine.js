@@ -91,6 +91,118 @@ export function lookupBarcodeForInbound(rawBarcode, storeProducts = [], region =
   return { found: false, source: "unknown", barcode };
 }
 
+const OFF_CACHE_KEY = "kiranastock_off_barcode_cache_v1";
+
+function mapOffCategory(rawCategories = "") {
+  const c = String(rawCategories || "").toLowerCase();
+  if (/milk|dairy|yogurt|curd|cheese|butter|paneer|lassi|chaas/.test(c)) return "Dairy & Cold";
+  if (/bread|bakery|rusk|bun|cake/.test(c)) return "Bakery & Bread";
+  if (/biscuit|cookie|snack|chip|namkeen|bhujia|crisp|wafer/.test(c)) return "Snacks & Biscuits";
+  if (/chocolate|candy|sweet|confection/.test(c)) return "Sweets & Chocolates";
+  if (/beverage|drink|juice|soda|cola|tea|coffee/.test(c)) return "Beverages";
+  if (/oil|ghee/.test(c)) return "Oils & Ghee";
+  if (/noodle|pasta|ketchup|sauce|instant|honey|soup/.test(c)) return "Instant Food";
+  if (/rice|flour|atta|wheat|dal|lentil|grain|pulse|salt|spice|masala/.test(c)) {
+    return /salt|spice|masala/.test(c) ? "Staples & Spices" : "Staples & Grains";
+  }
+  if (/soap|shampoo|toothpaste|face|skin|hair|personal/.test(c)) return "Personal Care";
+  if (/detergent|clean|dishwash|toilet|wash/.test(c)) return "Cleaning & Household";
+  return "Other";
+}
+
+function readOffCache() {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    return JSON.parse(localStorage.getItem(OFF_CACHE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function writeOffCache(barcode, entry) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const cache = readOffCache();
+    cache[barcode] = entry;
+    localStorage.setItem(OFF_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Tier 3 Fallback: Free Open Food Facts API (3M+ products, ₹0 cost, no API key).
+ * Caches found products in localStorage for instant offline re-scans.
+ */
+export async function lookupBarcodeOnline(rawBarcode) {
+  const barcode = normalizeBarcode(rawBarcode);
+  if (!barcode || !/^\d{6,14}$/.test(barcode)) {
+    return { found: false, source: "unknown", barcode };
+  }
+
+  const cache = readOffCache();
+  if (cache[barcode]) {
+    return cache[barcode];
+  }
+
+  const candidates = barcode.length === 12 ? [barcode, `0${barcode}`] : [barcode];
+
+  for (const code of candidates) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(
+        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity,categories`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      if (data?.status === 1 && data?.product) {
+        const p = data.product;
+        const brand = String(p.brands || "").split(",")[0].trim();
+        const prodName = String(p.product_name || "").trim();
+        const qty = String(p.quantity || "").trim();
+
+        if (!prodName && !brand) continue;
+
+        const baseName =
+          brand && !prodName.toLowerCase().startsWith(brand.toLowerCase())
+            ? `${brand} ${prodName}`.trim()
+            : prodName || brand;
+        const fullName = qty && !baseName.toLowerCase().includes(qty.toLowerCase())
+          ? `${baseName} (${qty})`
+          : baseName;
+
+        const category = mapOffCategory(p.categories);
+        const result = {
+          found: true,
+          source: "openfoodfacts",
+          barcode,
+          storeProductId: null,
+          catalogSkuId: null,
+          name: fullName,
+          brand,
+          category,
+          unit: category === "Dairy & Cold" ? "Pouches" : category === "Beverages" ? "Bottles" : "Pcs",
+          purchasePrice: 0,
+          sellingPrice: 0,
+          isFastExpirable: isCategoryFastExpirable(category),
+          defaultExpiryDate: "",
+          needsEnrichment: true,
+        };
+        writeOffCache(barcode, result);
+        return result;
+      }
+    } catch {
+      // network error or timeout — fall through gracefully
+    }
+  }
+
+  return { found: false, source: "unknown", barcode };
+}
+
 /**
  * Search Master Catalog + Store Products with fuzzy name/SKU/barcode matching
  * and regional availability ranking.
