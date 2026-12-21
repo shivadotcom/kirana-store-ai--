@@ -130,8 +130,14 @@ function writeOffCache(barcode, entry) {
   }
 }
 
+const OPEN_FACTS_BASES = [
+  { url: "https://world.openfoodfacts.org/api/v2/product", defaultCat: "" },
+  { url: "https://world.openbeautyfacts.org/api/v2/product", defaultCat: "Personal Care" },
+  { url: "https://world.openproductsfacts.org/api/v2/product", defaultCat: "Cleaning & Household" },
+];
+
 /**
- * Tier 3 Fallback: Free Open Food Facts API (3M+ products, ₹0 cost, no API key).
+ * Tier 3 Fallback: Free Open Facts APIs (Food + Beauty/Personal Care + Household, ₹0 cost, no API key).
  * Caches found products in localStorage for instant offline re-scans.
  */
 export async function lookupBarcodeOnline(rawBarcode) {
@@ -147,56 +153,59 @@ export async function lookupBarcodeOnline(rawBarcode) {
 
   const candidates = barcode.length === 12 ? [barcode, `0${barcode}`] : [barcode];
 
-  for (const code of candidates) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(
-        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity,categories`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timer);
-      if (!res.ok) continue;
+  for (const base of OPEN_FACTS_BASES) {
+    for (const code of candidates) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(
+          `${base.url}/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity,categories`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timer);
+        if (!res.ok) continue;
 
-      const data = await res.json();
-      if (data?.status === 1 && data?.product) {
-        const p = data.product;
-        const brand = String(p.brands || "").split(",")[0].trim();
-        const prodName = String(p.product_name || "").trim();
-        const qty = String(p.quantity || "").trim();
+        const data = await res.json();
+        if (data?.status === 1 && data?.product) {
+          const p = data.product;
+          const brand = String(p.brands || "").split(",")[0].trim();
+          const prodName = String(p.product_name || "").trim();
+          const qty = String(p.quantity || "").trim();
 
-        if (!prodName && !brand) continue;
+          if (!prodName && !brand) continue;
 
-        const baseName =
-          brand && !prodName.toLowerCase().startsWith(brand.toLowerCase())
-            ? `${brand} ${prodName}`.trim()
-            : prodName || brand;
-        const fullName = qty && !baseName.toLowerCase().includes(qty.toLowerCase())
-          ? `${baseName} (${qty})`
-          : baseName;
+          const baseName =
+            brand && !prodName.toLowerCase().startsWith(brand.toLowerCase())
+              ? `${brand} ${prodName}`.trim()
+              : prodName || brand;
+          const fullName = qty && !baseName.toLowerCase().includes(qty.toLowerCase())
+            ? `${baseName} (${qty})`
+            : baseName;
 
-        const category = mapOffCategory(p.categories);
-        const result = {
-          found: true,
-          source: "openfoodfacts",
-          barcode,
-          storeProductId: null,
-          catalogSkuId: null,
-          name: fullName,
-          brand,
-          category,
-          unit: category === "Dairy & Cold" ? "Pouches" : category === "Beverages" ? "Bottles" : "Pcs",
-          purchasePrice: 0,
-          sellingPrice: 0,
-          isFastExpirable: isCategoryFastExpirable(category),
-          defaultExpiryDate: "",
-          needsEnrichment: true,
-        };
-        writeOffCache(barcode, result);
-        return result;
+          const mapped = mapOffCategory(p.categories);
+          const category = mapped !== "Other" ? mapped : base.defaultCat || "Other";
+          const result = {
+            found: true,
+            source: "openfacts",
+            barcode,
+            storeProductId: null,
+            catalogSkuId: null,
+            name: fullName,
+            brand,
+            category,
+            unit: category === "Dairy & Cold" ? "Pouches" : category === "Beverages" || category === "Personal Care" ? "Bottles" : "Pcs",
+            purchasePrice: 0,
+            sellingPrice: 0,
+            isFastExpirable: isCategoryFastExpirable(category),
+            defaultExpiryDate: "",
+            needsEnrichment: true,
+          };
+          writeOffCache(barcode, result);
+          return result;
+        }
+      } catch {
+        // network error or timeout — fall through gracefully
       }
-    } catch {
-      // network error or timeout — fall through gracefully
     }
   }
 
