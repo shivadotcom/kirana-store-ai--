@@ -587,18 +587,25 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
                     </p>
                   )}
 
-                  <div className="flex flex-wrap gap-1">
-                    {MASTER_CATALOG_SKUS.slice(0, 4).map((sku) => (
-                      <button
-                        key={sku.catalogSkuId}
-                        type="button"
-                        onClick={() => handleBarcodeChange(sku.barcode)}
-                        className="px-2 py-0.5 rounded-full bg-white border border-slate-200 hover:border-emerald-300 text-[10px] font-semibold text-slate-700 cursor-pointer"
-                      >
-                        {sku.name.split("(")[0].trim()}
-                      </button>
-                    ))}
-                  </div>
+                  {formData.barcode.trim() && (
+                    <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-semibold">
+                        <span className="text-slate-700">
+                          {formData.expiryDate ? "Expiry Date" : "Add Expiry Date (not in barcode)"}
+                        </span>
+                        {formData.expiryDate && expiryInfo.status !== "none" && (
+                          <span className={`px-2 py-0.5 rounded-full border ${expiryInfo.colorClass}`}>
+                            {expiryInfo.badge}
+                          </span>
+                        )}
+                      </div>
+                      <QuickExpiryPicker
+                        value={formData.expiryDate}
+                        isFastExpirable={Boolean(formData.isFastExpirable)}
+                        onChange={(iso) => setFormData({ ...formData, expiryDate: iso })}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
