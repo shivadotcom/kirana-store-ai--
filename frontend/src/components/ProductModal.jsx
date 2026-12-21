@@ -9,12 +9,9 @@ import {
   AlertTriangle,
   ChevronDown,
   Zap,
-  ScanText,
-  Loader2,
 } from "lucide-react";
 import { decodeBarcodeExpiry, getExpiryStatus } from "../utils/barcodeHelper";
 import { lookupBarcodeForInbound, lookupBarcodeOnline, searchCatalogWithRegion } from "../utils/inboundEngine";
-import { scanProductLabelImage } from "../utils/labelOcrHelper";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
 
@@ -58,13 +55,9 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
   const [showMore, setShowMore] = useState(false);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [ocrLoading, setOcrLoading] = useState(false);
-  const [ocrProgress, setOcrProgress] = useState(0);
   const [cameraError, setCameraError] = useState(null);
   const [barcodeFeedback, setBarcodeFeedback] = useState(null);
   const [errors, setErrors] = useState({});
-
-  const labelInputRef = useRef(null);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -207,58 +200,6 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
       });
     } else {
       setBarcodeFeedback(null);
-    }
-  };
-
-  const handleLabelPhotoChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setOcrLoading(true);
-    setOcrProgress(0);
-    setBarcodeFeedback({
-      success: true,
-      message: "Reading Batch, Expiry & MRP from label photo...",
-    });
-    try {
-      const parsed = await scanProductLabelImage(file, (pct) => setOcrProgress(pct));
-      const foundParts = [];
-      setFormData((prev) => {
-        const next = { ...prev };
-        if (parsed.mrp) {
-          next.sellingPrice = parsed.mrp;
-          foundParts.push(`MRP ₹${parsed.mrp}`);
-        }
-        if (parsed.expiryDate) {
-          next.expiryDate = parsed.expiryDate;
-          foundParts.push(`Exp ${parsed.expiryDate}`);
-        }
-        if (parsed.batchNo) {
-          next.batchNo = parsed.batchNo;
-          foundParts.push(`Batch ${parsed.batchNo}`);
-        }
-        return next;
-      });
-
-      if (foundParts.length > 0) {
-        setBarcodeFeedback({
-          success: true,
-          message: `Auto-filled from label: ${foundParts.join(" • ")}`,
-        });
-      } else {
-        setBarcodeFeedback({
-          success: false,
-          message: "Could not read faint stamp clearly — try a closer, brighter photo or enter manually.",
-        });
-      }
-    } catch {
-      setBarcodeFeedback({
-        success: false,
-        message: "Label OCR failed on this browser — please enter MRP/Expiry manually.",
-      });
-    } finally {
-      setOcrLoading(false);
-      setOcrProgress(0);
     }
   };
 
@@ -563,6 +504,7 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
                       { days: 3, label: "+3d" },
                       { days: 7, label: "+7d" },
                       { days: 180, label: "+6m" },
+                      { days: 365, label: "+1y" },
                     ].map((preset) => (
                       <button
                         key={preset.label}
@@ -653,39 +595,6 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
                   )}
                 </div>
               )}
-
-              {/* On-Device Label OCR Snap (reads ink-jet MRP / Expiry / Batch) */}
-              <div className="pt-2 border-t border-emerald-200/70 flex items-center justify-between gap-2">
-                <span className="text-[10px] text-slate-600">
-                  1D barcodes don&apos;t store printed MRP, Expiry or Batch.
-                </span>
-                <input
-                  ref={labelInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleLabelPhotoChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={ocrLoading}
-                  onClick={() => labelInputRef.current?.click()}
-                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-100/70 border border-emerald-300 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
-                >
-                  {ocrLoading ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Reading {ocrProgress}%</span>
-                    </>
-                  ) : (
-                    <>
-                      <ScanText className="w-3.5 h-3.5" />
-                      <span>Read Label</span>
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
 
             {/* Fast Expirable Toggle (Auto-suggested for Dairy & Bakery) */}
