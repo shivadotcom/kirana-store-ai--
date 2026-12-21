@@ -367,9 +367,17 @@ export function calculateDashboardSummary(predictions, sales = []) {
     salesGrowthPercent = Math.round(((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 100);
   }
 
-  // Expiry & Fast-Expirable Clearance counts
-  const productsExpiringSoon = predictions.filter((p) => p.expiryInfo && p.expiryInfo.isExpiringSoon);
-  const productsExpired = predictions.filter((p) => p.expiryInfo && p.expiryInfo.isExpired);
+  // Expiry & Fast-Expirable Clearance counts + Rupee Reconciliation (Sellable vs Expiring vs Expired)
+  const productsExpiringSoon = predictions.filter((p) => p.expiryInfo && p.expiryInfo.isExpiringSoon && !p.expiryInfo.isExpired);
+  const productsExpired = predictions.filter((p) => p.expiryInfo && p.expiryInfo.isExpired && p.currentStock > 0);
+  const totalExpiredValue = productsExpired.reduce((acc, p) => acc + (Number(p.estimatedInventoryValue) || 0), 0);
+  const totalExpiringSoonValue = productsExpiringSoon.reduce((acc, p) => acc + (Number(p.estimatedInventoryValue) || 0), 0);
+  const totalSellableValue = Math.max(0, totalInventoryValue - totalExpiredValue);
+  const totalSellingValue = predictions.reduce(
+    (acc, p) => acc + (Math.max(0, Number(p.currentStock) || 0) * (Number(p.sellingPrice) || 0)),
+    0
+  );
+  const potentialGrossProfit = Math.max(0, totalSellingValue - totalInventoryValue);
   const fastExpirableItems = predictions.filter((p) => p.isFastExpirable && p.currentStock > 0);
   const clearanceUrgentItems = predictions.filter(
     (p) => p.currentStock > 0 && (p.clearanceUrgency === "IMMEDIATE_CLEARANCE" || p.clearanceUrgency === "CLEARANCE_NEEDED")
@@ -398,6 +406,11 @@ export function calculateDashboardSummary(predictions, sales = []) {
     productsExpiringSoonCount: productsExpiringSoon.length,
     productsExpiringSoon,
     productsExpiredCount: productsExpired.length,
+    totalExpiredValue,
+    totalExpiringSoonValue,
+    totalSellableValue,
+    totalSellingValue,
+    potentialGrossProfit,
     fastExpirableItems,
     clearanceUrgentItems,
     totalClearanceLossAtRisk,

@@ -260,22 +260,47 @@ export default function App() {
 
   // --- Handlers ---
 
-  // Add / Edit Product
+  // Add / Edit Product (keeping FEFO batches in sync with stock, expiry & GS1 batchNo)
   const handleSaveProduct = (productData) => {
+    const today = new Date().toISOString().split("T")[0];
     let updated;
     let savedProd;
     if (editingProduct) {
       savedProd = { ...editingProduct, ...productData };
+      // If product has only 1 default batch or stock/expiry changed without multi-batch edits, sync batch
+      const existingBatches = Array.isArray(editingProduct.batches) ? editingProduct.batches : [];
+      if (existingBatches.length <= 1) {
+        savedProd.batches = [
+          {
+            id: existingBatches[0]?.id || `batch-${editingProduct.id}-default`,
+            batchNo: productData.batchNo || existingBatches[0]?.batchNo || (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : "LOT-01"),
+            quantity: Math.max(0, Number(productData.currentStock) || 0),
+            expiryDate: productData.expiryDate || "",
+            receivedDate: existingBatches[0]?.receivedDate || today,
+            purchasePrice: Number(productData.purchasePrice) || 0,
+          },
+        ];
+      }
       updated = products.map((p) =>
         p.id === editingProduct.id ? savedProd : p
       );
       showToast(`Updated "${productData.name}" successfully!`);
     } else {
+      const newId = `prod-${Date.now()}`;
+      const initBatch = {
+        id: `batch-${newId}-init`,
+        batchNo: productData.batchNo || (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : "LOT-01"),
+        quantity: Math.max(0, Number(productData.currentStock) || 0),
+        expiryDate: productData.expiryDate || "",
+        receivedDate: today,
+        purchasePrice: Number(productData.purchasePrice) || 0,
+      };
       savedProd = {
         ...productData,
-        id: `prod-${Date.now()}`,
-        lastRestockedDate: new Date().toISOString().split("T")[0],
+        id: newId,
+        lastRestockedDate: today,
         status: "active",
+        batches: [initBatch],
       };
       updated = [savedProd, ...products];
       showToast(`Added "${productData.name}" to inventory!`);
@@ -500,8 +525,8 @@ export default function App() {
     yest.setDate(yest.getDate() - 1);
     const yesterdayStr = yest.toISOString().split("T")[0];
 
-    const todaySales = updatedSales.filter((s) => s.date === todayStr);
-    const yestSales = updatedSales.filter((s) => s.date === yesterdayStr);
+    const todaySales = updatedSales.filter((s) => s.date === todayStr && !s.voided);
+    const yestSales = updatedSales.filter((s) => s.date === yesterdayStr && !s.voided);
     const todayRev = todaySales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
     const yestRev = yestSales.reduce((acc, s) => acc + (s.totalAmount || 0), 0);
 
@@ -613,13 +638,22 @@ export default function App() {
     saveSales(updatedSales);
     if (user) syncSale(user.uid, editedSale).catch(console.error);
 
-    // Adjust product stock by quantity difference
+    // Adjust product stock AND FEFO batches by quantity difference
     const qtyDiff = (Number(oldSale.quantity) || 0) - (Number(editedSale.quantity) || 0);
     if (qtyDiff !== 0) {
       let changedProd = null;
       const updatedProducts = products.map((p) => {
         if (p.id === oldSale.productId) {
-          changedProd = { ...p, currentStock: Math.max(0, (Number(p.currentStock) || 0) + qtyDiff) };
+          if (qtyDiff > 0) {
+            changedProd = addBatchFefo(p, {
+              batchNo: "ADJ-EDIT",
+              quantity: qtyDiff,
+              expiryDate: p.expiryDate || "",
+              purchasePrice: p.purchasePrice || 0,
+            });
+          } else {
+            changedProd = deductStockFefo(p, Math.abs(qtyDiff)).updatedProduct;
+          }
           return changedProd;
         }
         return p;
@@ -677,14 +711,16 @@ export default function App() {
     saveSales(updatedSales);
     if (user) syncSale(user.uid, voidedSale).catch(console.error);
 
-    // Restore stock back to shelf
+    // Restore stock back to shelf AND FEFO batches (zero shelf vs batch drift)
     let restoredProd = null;
     const updatedProducts = products.map((p) => {
       if (p.id === oldSale.productId) {
-        restoredProd = {
-          ...p,
-          currentStock: (Number(p.currentStock) || 0) + (Number(oldSale.quantity) || 0),
-        };
+        restoredProd = addBatchFefo(p, {
+          batchNo: "VOID-RESTORE",
+          quantity: Number(oldSale.quantity) || 0,
+          expiryDate: p.expiryDate || "",
+          purchasePrice: p.purchasePrice || 0,
+        });
         return restoredProd;
       }
       return p;

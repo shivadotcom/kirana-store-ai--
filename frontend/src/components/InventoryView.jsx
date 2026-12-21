@@ -175,6 +175,41 @@ export default function InventoryView({
       </div>
 
       {/* Filter and Search Bar */}
+      {/* Rupee Reconciliation Strip (Sellable vs Expiring vs Expired/Unsellable) */}
+      {(() => {
+        const totalCostVal = enrichedProducts.reduce(
+          (acc, p) => acc + Math.max(0, Number(p.currentStock) || 0) * (Number(p.purchasePrice) || 0),
+          0
+        );
+        const expiredVal = enrichedProducts
+          .filter((p) => p.prediction?.expiryInfo?.isExpired && (Number(p.currentStock) || 0) > 0)
+          .reduce((acc, p) => acc + Math.max(0, Number(p.currentStock) || 0) * (Number(p.purchasePrice) || 0), 0);
+        const expiringSoonVal = enrichedProducts
+          .filter((p) => p.prediction?.expiryInfo?.isExpiringSoon && !p.prediction?.expiryInfo?.isExpired && (Number(p.currentStock) || 0) > 0)
+          .reduce((acc, p) => acc + Math.max(0, Number(p.currentStock) || 0) * (Number(p.purchasePrice) || 0), 0);
+        const sellableVal = Math.max(0, totalCostVal - expiredVal);
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total Stock Value</div>
+              <div className="text-base font-black text-slate-900 mt-0.5">{formatINR(totalCostVal)}</div>
+            </div>
+            <div className="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200/80">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Sellable Value</div>
+              <div className="text-base font-black text-emerald-800 mt-0.5">{formatINR(sellableVal)}</div>
+            </div>
+            <div className="bg-amber-50/70 rounded-2xl p-3.5 border border-amber-200/80">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">Expiring Soon</div>
+              <div className="text-base font-black text-amber-800 mt-0.5">{formatINR(expiringSoonVal)}</div>
+            </div>
+            <div className="bg-rose-50/70 rounded-2xl p-3.5 border border-rose-200/80">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-700">Expired / Unsellable</div>
+              <div className="text-base font-black text-rose-700 mt-0.5">{formatINR(expiredVal)}</div>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Search Box */}
