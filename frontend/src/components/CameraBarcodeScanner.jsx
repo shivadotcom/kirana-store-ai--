@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
-import { X, Camera, AlertTriangle } from "lucide-react";
+import { X, AlertTriangle } from "lucide-react";
 
 const SUPPORTED_FORMATS = [
   Html5QrcodeSupportedFormats.EAN_13,
@@ -42,19 +42,25 @@ export default function CameraBarcodeScanner({
   className = "",
 }) {
   const containerIdRef = useRef(`ks-scanner-${Math.random().toString(36).slice(2, 9)}`);
-  const scannerRef = useRef(null);
   const lastScanRef = useRef({ code: "", ts: 0 });
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(true);
 
   useEffect(() => {
-    let mounted = true;
-    const scanner = new Html5Qrcode(containerIdRef.current, {
+    onDetectedRef.current = onDetected;
+    onCloseRef.current = onClose;
+  }, [onDetected, onClose]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let started = false;
+    const elId = containerIdRef.current;
+    const scanner = new Html5Qrcode(elId, {
       formatsToSupport: SUPPORTED_FORMATS,
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       verbose: false,
     });
-    scannerRef.current = scanner;
 
     const handleSuccess = (decodedText) => {
       const code = String(decodedText || "").trim();
@@ -68,55 +74,63 @@ export default function CameraBarcodeScanner({
       }
       lastScanRef.current = { code, ts: now };
       playScanBeep();
-      onDetected?.(code);
-      if (!continuous && mounted) {
-        onClose?.();
+      onDetectedRef.current?.(code);
+      if (!continuous && !cancelled) {
+        onCloseRef.current?.();
       }
     };
 
-    const start = async () => {
+    const startScanner = async () => {
       try {
         await scanner.start(
           { facingMode: "environment" },
           {
-            fps: 12,
-            qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const w = Math.min(280, Math.floor(viewfinderWidth * 0.85));
-              const h = Math.min(130, Math.floor(viewfinderHeight * 0.55));
-              return { width: Math.max(180, w), height: Math.max(85, h) };
+            fps: 10,
+            qrbox: (vw, vh) => {
+              const safeW = Math.max(150, Math.min(260, Math.floor((vw || 300) * 0.82)));
+              const safeH = Math.max(80, Math.min(130, Math.floor((vh || 220) * 0.55)));
+              return { width: safeW, height: safeH };
             },
-            aspectRatio: 16 / 9,
           },
           handleSuccess,
           () => {}
         );
-        if (mounted) setStarting(false);
-      } catch {
-        if (mounted) {
+        started = true;
+        if (cancelled) {
+          await scanner.stop().catch(() => {});
+          scanner.clear();
+          return;
+        }
+        // Ensure video element renders visibly on mobile Safari/Chrome
+        const videoEl = document.querySelector(`#${elId} video`);
+        if (videoEl) {
+          videoEl.setAttribute("playsinline", "true");
+          videoEl.setAttribute("muted", "true");
+          videoEl.style.width = "100%";
+          videoEl.style.height = "auto";
+          videoEl.style.display = "block";
+        }
+        setStarting(false);
+      } catch (err) {
+        if (!cancelled) {
           setStarting(false);
+          const msg = err?.message || String(err || "Camera start failed");
           setError(
-            "Unable to start rear camera. Check browser camera permission or type barcode manually."
+            `Camera error: ${msg}. Please allow camera permission in Chrome settings or type the barcode.`
           );
         }
       }
     };
 
-    start();
+    startScanner();
 
     return () => {
-      mounted = false;
-      const inst = scannerRef.current;
-      scannerRef.current = null;
-      if (inst) {
-        try {
-          if (inst.isScanning) {
-            inst.stop().then(() => inst.clear()).catch(() => {});
-          } else {
-            inst.clear();
-          }
-        } catch {
-          // ignore cleanup errors
-        }
+      cancelled = true;
+      if (started) {
+        scanner
+          .stop()
+          .then(() => scanner.clear())
+          .catch(() => {});
       }
     };
   }, [continuous]);
@@ -125,10 +139,13 @@ export default function CameraBarcodeScanner({
     <div
       className={`rounded-xl overflow-hidden border border-emerald-300 bg-slate-900 relative ${className}`}
     >
-      <div id={containerIdRef.current} className="w-full min-h-[170px]" />
+      <div
+        id={containerIdRef.current}
+        className="w-full min-h-[200px] bg-slate-900 [&_video]:w-full [&_video]:h-auto [&_video]:block [&_video]:object-cover"
+      />
 
       {starting && !error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 text-white text-xs font-semibold">
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 text-white text-xs font-semibold pointer-events-none">
           Starting camera scanner...
         </div>
       )}
