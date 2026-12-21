@@ -10,7 +10,7 @@ import {
   ChevronDown,
   Zap,
 } from "lucide-react";
-import { decodeBarcodeExpiry, getExpiryStatus } from "../utils/barcodeHelper";
+import { decodeBarcodeExpiry, parseGs1Barcode, getExpiryStatus } from "../utils/barcodeHelper";
 import { lookupBarcodeForInbound, lookupBarcodeOnline, searchCatalogWithRegion } from "../utils/inboundEngine";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
@@ -131,16 +131,35 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
   };
 
   const handleBarcodeChange = async (val) => {
-    const updated = { ...formData, barcode: val };
-    const catalogHit = lookupBarcodeForInbound(val, [], "all");
-    const decoded = decodeBarcodeExpiry(val);
+    const gs1 = parseGs1Barcode(val);
+    const lookupCode = gs1?.lookupBarcode || val;
+    const updated = { ...formData, barcode: lookupCode };
+    const gs1Parts = [];
+
+    if (gs1) {
+      if (gs1.batchNo) {
+        updated.batchNo = gs1.batchNo;
+        gs1Parts.push(`Batch ${gs1.batchNo}`);
+      }
+      if (gs1.expiryDate) {
+        updated.expiryDate = gs1.expiryDate;
+        gs1Parts.push(`Exp ${gs1.expiryDate}`);
+      }
+      if (gs1.mrp !== null && gs1.mrp > 0) {
+        updated.sellingPrice = gs1.mrp;
+        gs1Parts.push(`MRP ₹${gs1.mrp}`);
+      }
+    }
+
+    const catalogHit = lookupBarcodeForInbound(lookupCode, [], "all");
+    const decoded = !gs1 ? decodeBarcodeExpiry(val) : null;
 
     if (catalogHit.found) {
       if (!formData.name) updated.name = catalogHit.name;
       updated.category = catalogHit.category;
       updated.unit = catalogHit.unit;
       updated.purchasePrice = catalogHit.purchasePrice;
-      updated.sellingPrice = catalogHit.sellingPrice;
+      if (!gs1?.mrp) updated.sellingPrice = catalogHit.sellingPrice;
       updated.isFastExpirable = catalogHit.isFastExpirable;
       updated.catalogSkuId = catalogHit.catalogSkuId;
       if (!updated.expiryDate && catalogHit.defaultExpiryDate) {
@@ -148,9 +167,32 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
       }
       setBarcodeFeedback({
         success: true,
-        message: `Matched Master Catalog: ${catalogHit.name}`,
+        message: gs1Parts.length
+          ? `${gs1.source}: ${catalogHit.name} (${gs1Parts.join(" • ")})`
+          : `Matched Master Catalog: ${catalogHit.name}`,
       });
       setFormData(updated);
+      return;
+    }
+
+    if (gs1 && gs1Parts.length > 0) {
+      setBarcodeFeedback({
+        success: true,
+        message: `${gs1.source}: ${gs1Parts.join(" • ")}`,
+      });
+      setFormData(updated);
+      // Still look up product name online using GTIN if name is blank
+      if (!formData.name && /^\d{8,14}$/.test(lookupCode)) {
+        const online = await lookupBarcodeOnline(lookupCode);
+        if (online.found) {
+          setFormData((prev) => ({
+            ...prev,
+            name: prev.name || online.name,
+            category: online.category || prev.category,
+            unit: online.unit || prev.unit,
+          }));
+        }
+      }
       return;
     }
 

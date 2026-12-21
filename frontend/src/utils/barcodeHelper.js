@@ -114,24 +114,173 @@ export const KIRANA_BARCODE_CATALOG = {
  * 3. 2D / QR code formatted string containing EXP:YYYY-MM-DD or EXP:DD/MM/YYYY
  * 4. Catalog fallback: matches EAN-13 barcode and estimates expiry based on shelf life
  */
+function gs1DateToIso(yymmdd) {
+  if (!/^\d{6}$/.test(yymmdd)) return "";
+  const yy = parseInt(yymmdd.slice(0, 2), 10);
+  const mm = parseInt(yymmdd.slice(2, 4), 10);
+  const dd = parseInt(yymmdd.slice(4, 6), 10);
+  if (mm < 1 || mm > 12) return "";
+  const year = 2000 + yy;
+  // GS1 allows day "00" meaning last day of month
+  const day = dd === 0 ? new Date(year, mm, 0).getDate() : dd;
+  if (day < 1 || day > 31) return "";
+  return `${year}-${String(mm).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Full zero-cost GS1 2D Parser (DataMatrix, GS1-128, Digital Link QR, parenthesized AIs).
+ * Extracts:
+ * - (01) GTIN / Product ID (14 digits, also strips leading 0 for EAN-13 lookup)
+ * - (10) Batch / Lot Number
+ * - (11) Manufacturing Date (YYMMDD -> YYYY-MM-DD)
+ * - (15)/(17) Best-Before / Expiry Date (YYMMDD -> YYYY-MM-DD)
+ * - (392n) / (393n) Price / MRP (n = decimal places)
+ */
+export function parseGs1Barcode(rawBarcode) {
+  if (!rawBarcode || typeof rawBarcode !== "string") return null;
+  const raw = rawBarcode.trim();
+  const result = {
+    isGs1: false,
+    gtin: "",
+    lookupBarcode: raw,
+    batchNo: "",
+    mfgDate: "",
+    expiryDate: "",
+    mrp: null,
+    source: "",
+  };
+
+  // 1. GS1 Digital Link URL: https://.../01/08901262010012/10/LOT-1?17=270131&11=260731&3922=61900
+  if (/^https?:\/\//i.test(raw) && /\/01\/\d{8,14}/.test(raw)) {
+    result.isGs1 = true;
+    result.source = "GS1 Digital Link QR";
+    const gtinM = raw.match(/\/01\/(\d{8,14})/);
+    if (gtinM) {
+      result.gtin = gtinM[1];
+      result.lookupBarcode = gtinM[1].length === 14 && gtinM[1].startsWith("0") ? gtinM[1].slice(1) : gtinM[1];
+    }
+    const batchPath = raw.match(/\/10\/([^/?&#]+)/);
+    if (batchPath) result.batchNo = decodeURIComponent(batchPath[1]);
+
+    const qs = raw.includes("?") ? raw.split("?")[1].split("#")[0] : "";
+    if (qs) {
+      const params = new URLSearchParams(qs);
+      if (params.get("10") && !result.batchNo) result.batchNo = params.get("10");
+      if (params.get("11")) result.mfgDate = gs1DateToIso(params.get("11"));
+      if (params.get("17")) result.expiryDate = gs1DateToIso(params.get("17"));
+      else if (params.get("15")) result.expiryDate = gs1DateToIso(params.get("15"));
+      for (const [k, v] of params.entries()) {
+        const pm = k.match(/^39[23]([0-9])$/);
+        if (pm && /^\d+$/.test(v)) {
+          const decimals = Number(pm[1]);
+          result.mrp = Number(v) / Math.pow(10, decimals);
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
+  // 2. Parenthesized GS1 Human-Readable Format: (01)...(17)...(10)...(3922)...
+  if (/\((?:01|10|11|15|17|39[23][0-9])\)/.test(raw)) {
+    result.isGs1 = true;
+    result.source = "GS1 2D Barcode";
+    const pairs = [...raw.matchAll(/\((\d{2,4})\)([^()]+)/g)];
+    for (const [, ai, val] of pairs) {
+      const cleanVal = val.trim();
+      if (ai === "01" && /^\d{8,14}$/.test(cleanVal)) {
+        result.gtin = cleanVal;
+        result.lookupBarcode = cleanVal.length === 14 && cleanVal.startsWith("0") ? cleanVal.slice(1) : cleanVal;
+      } else if (ai === "10") {
+        result.batchNo = cleanVal;
+      } else if (ai === "11") {
+        result.mfgDate = gs1DateToIso(cleanVal);
+      } else if (ai === "17" || (ai === "15" && !result.expiryDate)) {
+        result.expiryDate = gs1DateToIso(cleanVal);
+      } else if (/^39[23]([0-9])$/.test(ai) && /^\d+$/.test(cleanVal)) {
+        const decimals = Number(ai.slice(3));
+        const amountStr = ai.startsWith("393") && cleanVal.length > 3 ? cleanVal.slice(3) : cleanVal;
+        if (/^\d+$/.test(amountStr)) {
+          result.mrp = Number(amountStr) / Math.pow(10, decimals);
+        }
+      }
+    }
+    return result;
+  }
+
+  // 3. Raw GS1-128 / DataMatrix element stream with optional GS (\x1d) separators
+  // Strip Symbology Identifier prefix like ]d2 / ]C1 / ]Q3 if scanner sends it
+  const stream = raw.replace(/^\][a-zA-Z]\d/, "");
+  if (stream.startsWith("01") && stream.length >= 16) {
+    const gtinCandidate = stream.slice(2, 16);
+    if (/^\d{14}$/.test(gtinCandidate)) {
+      result.isGs1 = true;
+      result.source = "GS1 DataMatrix / 128";
+      result.gtin = gtinCandidate;
+      result.lookupBarcode = gtinCandidate.startsWith("0") ? gtinCandidate.slice(1) : gtinCandidate;
+
+      let pos = 16;
+      const GS = "\x1d";
+      while (pos < stream.length) {
+        if (stream[pos] === GS) {
+          pos += 1;
+          continue;
+        }
+        const ai2 = stream.slice(pos, pos + 2);
+        const ai4 = stream.slice(pos, pos + 4);
+        if (ai2 === "17" || ai2 === "15") {
+          const d = gs1DateToIso(stream.slice(pos + 2, pos + 8));
+          if (d && (ai2 === "17" || !result.expiryDate)) result.expiryDate = d;
+          pos += 8;
+        } else if (ai2 === "11") {
+          result.mfgDate = gs1DateToIso(stream.slice(pos + 2, pos + 8));
+          pos += 8;
+        } else if (ai2 === "10") {
+          const nextGs = stream.indexOf(GS, pos + 2);
+          const end = nextGs === -1 ? stream.length : nextGs;
+          result.batchNo = stream.slice(pos + 2, end).trim();
+          pos = nextGs === -1 ? stream.length : nextGs + 1;
+        } else if (/^392([0-9])$/.test(ai4)) {
+          const decimals = Number(ai4[3]);
+          const nextGs = stream.indexOf(GS, pos + 4);
+          const end = nextGs === -1 ? stream.length : nextGs;
+          const numStr = stream.slice(pos + 4, end);
+          if (/^\d+$/.test(numStr)) result.mrp = Number(numStr) / Math.pow(10, decimals);
+          pos = nextGs === -1 ? stream.length : nextGs + 1;
+        } else {
+          break;
+        }
+      }
+      return result;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Decode Expiry Date from Barcode string (backward-compatible helper)
+ */
 export function decodeBarcodeExpiry(rawBarcode) {
   if (!rawBarcode || typeof rawBarcode !== "string") return null;
 
   const cleaned = rawBarcode.trim();
 
-  // Pattern 1: GS1 (17)YYMMDD or (15)YYMMDD with parentheses
-  const gs1ParenMatch = cleaned.match(/\((?:17|15)\)(\d{2})(\d{2})(\d{2})/);
-  if (gs1ParenMatch) {
-    const year = 2000 + parseInt(gs1ParenMatch[1], 10);
-    const month = gs1ParenMatch[2].padStart(2, "0");
-    const day = gs1ParenMatch[3].padStart(2, "0");
+  // Pattern 0: Full GS1 2D / Digital Link / DataMatrix parser
+  const gs1 = parseGs1Barcode(cleaned);
+  if (gs1 && gs1.expiryDate) {
     return {
-      expiryDate: `${year}-${month}-${day}`,
-      source: "GS1 Barcode (AI 17/15 Expiry)",
+      expiryDate: gs1.expiryDate,
+      batchNo: gs1.batchNo || "",
+      mfgDate: gs1.mfgDate || "",
+      mrp: gs1.mrp,
+      gtin: gs1.gtin || "",
+      lookupBarcode: gs1.lookupBarcode || cleaned,
+      source: gs1.source || "GS1 2D Barcode",
     };
   }
 
-  // Pattern 2: Text formatted EXP:YYYY-MM-DD or EXP:DD-MM-YYYY
+  // Pattern 1: Text formatted EXP:YYYY-MM-DD or EXP:DD-MM-YYYY
   const textExpMatch = cleaned.match(/exp(?:iry)?:?\s*(\d{4})[-/.](\d{2})[-/.](\d{2})/i);
   if (textExpMatch) {
     return {

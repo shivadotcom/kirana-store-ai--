@@ -19,6 +19,7 @@ import {
 import { formatINR } from "../utils/calculator";
 import QuickUnknownSkuSheet from "./QuickUnknownSkuSheet";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
+import { parseGs1Barcode } from "../utils/barcodeHelper";
 
 export default function ScanGrnDrawer({
   isOpen,
@@ -63,7 +64,9 @@ export default function ScanGrnDrawer({
   if (!isOpen) return null;
 
   const processBarcode = async (rawCode) => {
-    const res = lookupBarcodeForInbound(rawCode, storeProducts, region);
+    const gs1 = parseGs1Barcode(rawCode);
+    const lookupCode = gs1?.lookupBarcode || rawCode;
+    const res = lookupBarcodeForInbound(lookupCode, storeProducts, region);
     if (res.found) {
       setQueue((prev) =>
         upsertGrnQueueRow(prev, {
@@ -75,16 +78,24 @@ export default function ScanGrnDrawer({
           unit: res.unit,
           quantity: 1,
           purchasePrice: res.purchasePrice,
-          sellingPrice: res.sellingPrice,
-          expiryDate: res.defaultExpiryDate || "",
+          sellingPrice: gs1?.mrp ?? res.sellingPrice,
+          expiryDate: gs1?.expiryDate || res.defaultExpiryDate || "",
+          batchNo: gs1?.batchNo || "",
           isFastExpirable: res.isFastExpirable,
           needsEnrichment: res.needsEnrichment,
-          source: res.source,
+          source: gs1 ? gs1.source : res.source,
         })
       );
+      const gs1Tag = gs1
+        ? [gs1.batchNo && `Batch ${gs1.batchNo}`, gs1.expiryDate && `Exp ${gs1.expiryDate}`, gs1.mrp && `MRP ₹${gs1.mrp}`]
+            .filter(Boolean)
+            .join(" • ")
+        : "";
       setStatusMsg({
         tone: "success",
-        text: `Added +1 "${res.name}" (${res.source === "store" ? "Store match" : "Master Catalog"})`,
+        text: gs1Tag
+          ? `Added +1 "${res.name}" (${gs1Tag})`
+          : `Added +1 "${res.name}" (${res.source === "store" ? "Store match" : "Master Catalog"})`,
       });
       setScanInput("");
       inputRef.current?.focus();
@@ -109,8 +120,9 @@ export default function ScanGrnDrawer({
             unit: online.unit,
             quantity: 1,
             purchasePrice: 0,
-            sellingPrice: 0,
-            expiryDate: "",
+            sellingPrice: gs1?.mrp ?? 0,
+            expiryDate: gs1?.expiryDate || "",
+            batchNo: gs1?.batchNo || "",
             isFastExpirable: online.isFastExpirable,
             needsEnrichment: true,
             source: "openfoodfacts",
@@ -118,7 +130,7 @@ export default function ScanGrnDrawer({
         );
         setStatusMsg({
           tone: "success",
-          text: `Found online: "${online.name}" — enter Cost, MRP & Expiry`,
+          text: `Found online: "${online.name}"${gs1?.expiryDate ? ` • Exp ${gs1.expiryDate}` : ""}`,
         });
         inputRef.current?.focus();
       } else {
