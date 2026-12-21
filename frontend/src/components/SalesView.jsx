@@ -17,6 +17,7 @@ import {
   Ban,
   Lock,
   X,
+  ReceiptIndianRupee,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 import { generateSampleSalesCsv, downloadFile, exportSalesHistoryCsv } from "../utils/csvHelper";
@@ -28,6 +29,7 @@ export default function SalesView({
   profile = {},
   onOpenLogSale,
   onOpenCsvModal,
+  onOpenDayClose,
   onEditSale,
   onVoidSale,
   onDeleteSale,
@@ -188,7 +190,18 @@ export default function SalesView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {onOpenDayClose && (
+            <button
+              onClick={onOpenDayClose}
+              title="Open End-of-Day Cash Drawer & Profit Report"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <ReceiptIndianRupee className="w-3.5 h-3.5 text-amber-700" />
+              <span>Day Close (EOD)</span>
+            </button>
+          )}
+
           {/* Download Sample CSV */}
           <button
             onClick={handleDownloadSampleCsv}

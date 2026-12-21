@@ -20,6 +20,7 @@ import ClearanceRadarModal from "./components/ClearanceRadarModal";
 import FefoBatchModal from "./components/FefoBatchModal";
 import RewardsModal from "./components/RewardsModal";
 import ScanGrnDrawer from "./components/ScanGrnDrawer";
+import DayCloseModal from "./components/DayCloseModal";
 import { deductStockFefo, addBatchFefo } from "./utils/fefoHelper";
 import { commitGrnBatch } from "./utils/inboundEngine";
 import {
@@ -163,6 +164,7 @@ export default function App() {
   const [isClearanceModalOpen, setIsClearanceModalOpen] = useState(false);
   const [isFefoModalOpen, setIsFefoModalOpen] = useState(false);
   const [isGrnDrawerOpen, setIsGrnDrawerOpen] = useState(false);
+  const [isDayCloseOpen, setIsDayCloseOpen] = useState(false);
   const [processedGrnCommitIds, setProcessedGrnCommitIds] = useState([]);
   const [fefoProduct, setFefoProduct] = useState(null);
 
@@ -476,18 +478,25 @@ export default function App() {
 
     const billGroupId = `bill-${Date.now()}`;
     const { items: _omitItems, ...sharedBillFields } = cleanSaleData;
-    const newSalesEntries = saleItems.map((item, idx) => ({
-      ...sharedBillFields,
-      productId: item.productId,
-      productName: item.productName,
-      quantity: item.quantity,
-      sellingPrice: item.sellingPrice,
-      totalAmount: item.totalAmount,
-      billGroupId,
-      customerId: resolvedCustomerId,
-      customerName: resolvedCustomerName,
-      id: `sale-${Date.now()}-${idx}`,
-    }));
+    const newSalesEntries = saleItems.map((item, idx) => {
+      const prodRef = products.find((p) => p.id === item.productId);
+      return {
+        ...sharedBillFields,
+        productId: item.productId,
+        productName: item.productName,
+        quantity: item.quantity,
+        purchasePrice:
+          item.purchasePrice !== undefined
+            ? Number(item.purchasePrice) || 0
+            : Number(prodRef?.purchasePrice) || 0,
+        sellingPrice: item.sellingPrice,
+        totalAmount: item.totalAmount,
+        billGroupId,
+        customerId: resolvedCustomerId,
+        customerName: resolvedCustomerName,
+        id: `sale-${Date.now()}-${idx}`,
+      };
+    });
 
     const updatedSales = [...newSalesEntries, ...sales];
     setSales(updatedSales);
@@ -1171,6 +1180,7 @@ export default function App() {
                 setIsLogSaleModalOpen(true);
               }}
               onOpenCsvModal={() => setIsCsvModalOpen(true)}
+              onOpenDayClose={() => setIsDayCloseOpen(true)}
               onEditSale={handleEditSale}
               onVoidSale={handleVoidSale}
               onDeleteSale={handleDeleteSale}
@@ -1346,6 +1356,15 @@ export default function App() {
           setIsLogSaleModalOpen(true);
         }}
         onApplyClearanceDiscount={handleApplyClearanceDiscount}
+      />
+
+      <DayCloseModal
+        isOpen={isDayCloseOpen}
+        onClose={() => setIsDayCloseOpen(false)}
+        sales={sales}
+        products={products}
+        customers={customers}
+        profile={profile}
       />
 
       <ScanGrnDrawer
