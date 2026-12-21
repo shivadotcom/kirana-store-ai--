@@ -13,6 +13,7 @@ import {
 import { decodeBarcodeExpiry, getExpiryStatus } from "../utils/barcodeHelper";
 import { lookupBarcodeForInbound, searchCatalogWithRegion } from "../utils/inboundEngine";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
+import CameraBarcodeScanner from "./CameraBarcodeScanner";
 
 const CATEGORIES = [
   "Staples & Grains",
@@ -178,32 +179,12 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
     });
   };
 
-  const startCameraScanner = async () => {
-    setScannerOpen(true);
+  const startCameraScanner = () => {
     setCameraError(null);
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setCameraError("Camera unavailable. Type barcode or pick a sample below.");
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
-    } catch {
-      setCameraError("Camera permission denied. Type barcode or pick a sample below.");
-    }
+    setScannerOpen(true);
   };
 
   const stopCameraScanner = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
     setScannerOpen(false);
   };
 
@@ -528,9 +509,11 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
                   </div>
 
                   {scannerOpen && (
-                    <div className="rounded-xl overflow-hidden border border-emerald-300 bg-slate-900">
-                      <video ref={videoRef} className="w-full h-28 object-cover" muted playsInline />
-                    </div>
+                    <CameraBarcodeScanner
+                      continuous={false}
+                      onDetected={(code) => handleBarcodeChange(code)}
+                      onClose={stopCameraScanner}
+                    />
                   )}
                   {cameraError && (
                     <p className="text-[11px] text-amber-700 flex items-center gap-1">

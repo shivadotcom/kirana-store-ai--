@@ -3,6 +3,7 @@ import { X, ShoppingCart, ScanBarcode, Search, Trash2, Plus, AlertTriangle } fro
 import { formatINR } from "../utils/calculator";
 import { normalizeBatches } from "../utils/fefoHelper";
 import { getExpiryStatus } from "../utils/barcodeHelper";
+import CameraBarcodeScanner from "./CameraBarcodeScanner";
 
 export default function LogSaleModal({
   isOpen,
@@ -159,71 +160,27 @@ export default function LogSaleModal({
     }
   };
 
-  const startCameraScanner = async () => {
-    if (scannerOpen) {
-      stopCameraScanner();
-      return;
+  const handleScannedPosBarcode = (raw) => {
+    const code = String(raw || "").trim();
+    if (!code) return;
+    const match = products.find(
+      (p) =>
+        (p.barcode && p.barcode.trim().toLowerCase() === code.toLowerCase()) ||
+        (p.sku && p.sku.trim().toLowerCase() === code.toLowerCase())
+    );
+    if (match) {
+      addProductToCart(match);
+      setScannerMsg("");
+    } else {
+      setProductQuery(code);
+      setScannerMsg(`Scanned "${code}" — not linked to any product yet.`);
     }
-    setScannerMsg("");
-    if (typeof window === "undefined" || !navigator?.mediaDevices?.getUserMedia) {
-      setScannerMsg("Camera not available — type or scan with USB/Bluetooth scanner above.");
-      searchInputRef.current?.focus();
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
-      streamRef.current = stream;
-      setScannerOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 50);
+    setScannerOpen(false);
+  };
 
-      if ("BarcodeDetector" in window) {
-        const detector = new window.BarcodeDetector({
-          formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"],
-        });
-        const scanLoop = async () => {
-          if (!streamRef.current || !videoRef.current) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes && codes.length > 0) {
-              const raw = String(codes[0].rawValue || "").trim();
-              if (raw) {
-                const match = products.find(
-                  (p) =>
-                    (p.barcode && p.barcode.trim().toLowerCase() === raw.toLowerCase()) ||
-                    (p.sku && p.sku.trim().toLowerCase() === raw.toLowerCase())
-                );
-                if (match) {
-                  addProductToCart(match);
-                  stopCameraScanner();
-                  return;
-                } else {
-                  setProductQuery(raw);
-                  setScannerMsg(`Scanned "${raw}" — not linked to any product yet.`);
-                  stopCameraScanner();
-                  return;
-                }
-              }
-            }
-          } catch {
-            // ignore frame detection errors
-          }
-          if (streamRef.current) requestAnimationFrame(scanLoop);
-        };
-        requestAnimationFrame(scanLoop);
-      } else {
-        setScannerMsg("Live camera preview active. For auto-decode, use Chrome/Android or USB/Bluetooth barcode scanner.");
-      }
-    } catch {
-      setScannerMsg("Camera permission denied — type SKU/name or use USB scanner above.");
-      searchInputRef.current?.focus();
-    }
+  const startCameraScanner = () => {
+    setScannerMsg("");
+    setScannerOpen((prev) => !prev);
   };
 
   // Resolve cart items with product details & FEFO preview
@@ -438,17 +395,13 @@ export default function LogSaleModal({
                   </button>
                 </div>
 
-                {/* Live Camera Barcode Scanner */}
+                {/* Live Camera Barcode Scanner (html5-qrcode — works on Android & iOS) */}
                 {scannerOpen && (
-                  <div className="rounded-xl overflow-hidden border border-emerald-300 bg-slate-900 relative">
-                    <video ref={videoRef} className="w-full h-32 object-cover" muted playsInline />
-                    <div className="px-2.5 py-1 bg-slate-900/80 text-white text-[10px] flex items-center justify-between">
-                      <span>Point camera at product barcode</span>
-                      <button type="button" onClick={stopCameraScanner} className="text-rose-300 font-bold cursor-pointer">
-                        Close
-                      </button>
-                    </div>
-                  </div>
+                  <CameraBarcodeScanner
+                    continuous={false}
+                    onDetected={handleScannedPosBarcode}
+                    onClose={() => setScannerOpen(false)}
+                  />
                 )}
 
                 {scannerMsg && (

@@ -17,6 +17,7 @@ import {
 } from "../utils/inboundEngine";
 import { formatINR } from "../utils/calculator";
 import QuickUnknownSkuSheet from "./QuickUnknownSkuSheet";
+import CameraBarcodeScanner from "./CameraBarcodeScanner";
 
 export default function ScanGrnDrawer({
   isOpen,
@@ -137,63 +138,8 @@ export default function ScanGrnDrawer({
     inputRef.current?.focus();
   };
 
-  const startCamera = async () => {
-    if (scannerOpen) {
-      stopCamera();
-      return;
-    }
-    if (!navigator?.mediaDevices?.getUserMedia) {
-      setStatusMsg({
-        tone: "warn",
-        text: "Camera unavailable — use USB/Bluetooth barcode scanner or search above.",
-      });
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
-      streamRef.current = stream;
-      setScannerOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 50);
-
-      if ("BarcodeDetector" in window) {
-        const detector = new window.BarcodeDetector({
-          formats: ["ean_13", "ean_8", "upc_a", "code_128"],
-        });
-        let lastCode = "";
-        let lastTs = 0;
-        const tick = async () => {
-          if (!streamRef.current || !videoRef.current) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes.length > 0) {
-              const raw = String(codes[0].rawValue || "").trim();
-              const now = Date.now();
-              if (raw && (raw !== lastCode || now - lastTs > 1500)) {
-                lastCode = raw;
-                lastTs = now;
-                processBarcode(raw);
-              }
-            }
-          } catch {
-            // ignore transient frame error
-          }
-          if (streamRef.current) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }
-    } catch {
-      setStatusMsg({
-        tone: "warn",
-        text: "Camera permission denied — scan with USB/Bluetooth gun or type barcode.",
-      });
-    }
+  const startCamera = () => {
+    setScannerOpen((prev) => !prev);
   };
 
   const updateRow = (rowId, field, value) => {
@@ -307,11 +253,13 @@ export default function ScanGrnDrawer({
             </select>
           </div>
 
-          {/* Live Camera Preview */}
+          {/* Live Camera Barcode Scanner (html5-qrcode — works on Android & iOS) */}
           {scannerOpen && (
-            <div className="rounded-xl overflow-hidden border border-emerald-300 bg-slate-900">
-              <video ref={videoRef} className="w-full h-32 object-cover" muted playsInline />
-            </div>
+            <CameraBarcodeScanner
+              continuous={true}
+              onDetected={(code) => processBarcode(code)}
+              onClose={() => setScannerOpen(false)}
+            />
           )}
 
           {/* Fuzzy Master Catalog Matches */}
