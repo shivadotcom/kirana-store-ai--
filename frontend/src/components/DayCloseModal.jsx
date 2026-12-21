@@ -20,6 +20,7 @@ export default function DayCloseModal({
   onClose,
   sales = [],
   products = [],
+  predictions = [],
   customers = [],
   profile = {},
 }) {
@@ -142,6 +143,30 @@ export default function DayCloseModal({
     const pendingKhata = customers.reduce((s, c) => s + (Number(c.khataBalance) || 0), 0);
     const heroCount = customers.filter((c) => (Number(c.rating) || 0) >= 5).length;
 
+    // Urgent Reorder items to prevent Out-of-Stock (OOS) & revenue loss
+    const urgentReorders = (predictions || [])
+      .filter(
+        (p) =>
+          p.urgency === "CRITICAL" ||
+          p.urgency === "HIGH" ||
+          p.willRunOutBeforeDelivery ||
+          p.healthStatus === "out_of_stock"
+      )
+      .sort((a, b) => (a.daysRemaining ?? 999) - (b.daysRemaining ?? 999));
+
+    const reorderEstimatedCost = urgentReorders.reduce(
+      (s, p) => s + (Number(p.estimatedRestockCost) || 0),
+      0
+    );
+    const revenueAtRisk = urgentReorders.reduce((s, p) => {
+      const qty = Math.max(0, Number(p.recommendedOrderQty) || 0);
+      const mrp = Number(p.sellingPrice) || 0;
+      const leadDays = Math.max(1, Number(p.deliveryDays) || 1);
+      const ads = Number(p.ads) || 0;
+      const lostUnits = ads > 0 ? Math.min(qty, Math.ceil(ads * leadDays)) : 0;
+      return s + lostUnits * mrp;
+    }, 0);
+
     return {
       activeCount: activeSales.length,
       totalUnits,
@@ -165,8 +190,11 @@ export default function DayCloseModal({
       nearExpiryValue,
       pendingKhata,
       heroCount,
+      urgentReorders,
+      reorderEstimatedCost,
+      revenueAtRisk,
     };
-  }, [sales, products, customers, selectedDate]);
+  }, [sales, products, predictions, customers, selectedDate]);
 
   if (!isOpen) return null;
 
@@ -206,7 +234,31 @@ export default function DayCloseModal({
     lines.push(`📦 Inbound Today: ${report.inboundItems.length} SKUs (${formatINR(report.inboundValue)})`);
     lines.push(`🚫 Already Expired: ${report.expiredItems.length} SKUs (${formatINR(report.expiredValue)})`);
     lines.push(`⏰ Near Expiry: ${report.nearExpiryItems.length} SKUs (${formatINR(report.nearExpiryValue)})`);
+    if (report.urgentReorders.length > 0) {
+      lines.push(``);
+      lines.push(`🛒 *Reorder Tonight (Avoid OOS — ${report.urgentReorders.length} SKUs)*`);
+      lines.push(`• Est. Cost: ${formatINR(report.reorderEstimatedCost)} | Revenue Protected: ~${formatINR(report.revenueAtRisk)}`);
+      report.urgentReorders.slice(0, 5).forEach((p, idx) => {
+        lines.push(`${idx + 1}. ${p.productName} — Order *${p.recommendedOrderQty} ${p.unit}* (${p.daysRemainingFormatted || "Low"})`);
+      });
+    }
     lines.push(`📒 Pending Khata: ${formatINR(report.pendingKhata)} | Hero VIPs: ${report.heroCount}`);
+    return lines.join("\n");
+  };
+
+  const buildUrgentReorderPo = () => {
+    const lines = [
+      `*Urgent Restock Order (Prevent OOS)*`,
+      `From: *${profile?.storeName || "Kirana Store"}*`,
+      `Date: ${selectedDate}`,
+      ``,
+      ...report.urgentReorders.map(
+        (p, idx) => `${idx + 1}. ${p.productName} — *${p.recommendedOrderQty} ${p.unit}*`
+      ),
+      ``,
+      `Est. Order Total: *${formatINR(report.reorderEstimatedCost)}*`,
+      `Please confirm earliest delivery. Thank you!`,
+    ];
     return lines.join("\n");
   };
 
@@ -389,6 +441,59 @@ export default function DayCloseModal({
                     </a>
                   )}
                 </div>
+              </div>
+
+              {/* Urgent Reorder Tonight (Prevent OOS & Revenue Loss) */}
+              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold text-blue-950">
+                      What to Reorder Tonight (Avoid OOS &amp; Revenue Loss)
+                    </div>
+                    <div className="text-[11px] text-blue-800">
+                      <b>{report.urgentReorders.length} urgent SKUs</b> • Est. Order{" "}
+                      <b>{formatINR(report.reorderEstimatedCost)}</b>
+                      {report.revenueAtRisk > 0 && (
+                        <span> • Revenue at Risk: ~<b>{formatINR(report.revenueAtRisk)}</b></span>
+                      )}
+                    </div>
+                  </div>
+                  {report.urgentReorders.length > 0 && (
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(buildUrgentReorderPo())}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold shrink-0"
+                    >
+                      WhatsApp PO (₹0)
+                    </a>
+                  )}
+                </div>
+
+                {report.urgentReorders.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                    {report.urgentReorders.slice(0, 6).map((p) => (
+                      <div
+                        key={p.productId}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-100 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 truncate">{p.productName}</div>
+                          <div className="text-[10px] text-rose-600 font-medium">
+                            {p.daysRemainingFormatted || "Low stock"}
+                          </div>
+                        </div>
+                        <span className="font-bold text-blue-800 shrink-0">
+                          +{p.recommendedOrderQty} {p.unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-700 font-semibold">
+                    ✓ All products are well-stocked — zero OOS risk tonight!
+                  </div>
+                )}
               </div>
             </>
           ) : !ownerUnlocked ? (

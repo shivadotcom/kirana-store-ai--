@@ -1363,6 +1363,7 @@ export default function App() {
         onClose={() => setIsDayCloseOpen(false)}
         sales={sales}
         products={products}
+        predictions={predictions}
         customers={customers}
         profile={profile}
       />
