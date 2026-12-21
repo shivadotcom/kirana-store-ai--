@@ -14,6 +14,7 @@ import { decodeBarcodeExpiry, parseGs1Barcode, getExpiryStatus } from "../utils/
 import { lookupBarcodeForInbound, lookupBarcodeOnline, searchCatalogWithRegion } from "../utils/inboundEngine";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
+import QuickExpiryPicker from "./QuickExpiryPicker";
 
 const CATEGORIES = [
   "Staples & Grains",
@@ -315,7 +316,7 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
       barcode: item.barcode || prev.barcode,
       catalogSkuId: item.catalogSkuId || null,
       isFastExpirable: Boolean(item.isFastExpirable ?? isCategoryFastExpirable(item.category)),
-      expiryDate: item.defaultExpiryDate || prev.expiryDate,
+      expiryDate: prev.expiryDate || "",
     }));
     setBarcodeFeedback({
       success: true,
@@ -534,32 +535,18 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
 
               {expiryInputMode === "manual" ? (
                 <div className="space-y-2">
-                  <input
-                    type="date"
+                  <QuickExpiryPicker
                     value={formData.expiryDate}
-                    onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-slate-800"
+                    isFastExpirable={Boolean(formData.isFastExpirable)}
+                    onChange={(iso) => setFormData({ ...formData, expiryDate: iso })}
                   />
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-semibold text-slate-500">Presets:</span>
-                    {[
-                      { days: 3, label: "+3d" },
-                      { days: 7, label: "+7d" },
-                      { days: 180, label: "+6m" },
-                      { days: 365, label: "+1y" },
-                    ].map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => applyExpiryPreset(preset.days, preset.label)}
-                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold cursor-pointer"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-500">
+                      {formData.expiryDate ? "Exact batch expiry set" : "No Expiry Set (leave blank to skip)"}
+                    </span>
                     {formData.expiryDate && expiryInfo.status !== "none" && (
                       <span
-                        className={`ml-auto px-2 py-0.5 rounded-full text-[10px] border ${expiryInfo.colorClass}`}
+                        className={`px-2 py-0.5 rounded-full border ${expiryInfo.colorClass}`}
                       >
                         {expiryInfo.badge}
                       </span>

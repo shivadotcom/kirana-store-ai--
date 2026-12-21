@@ -60,7 +60,7 @@ export function lookupBarcodeForInbound(rawBarcode, storeProducts = [], region =
         storeMatch.isFastExpirable ??
         catalogMatch?.isFastExpirable ??
         isCategoryFastExpirable(storeMatch.category),
-      defaultExpiryDate: estimateExpiryDate(catalogMatch?.shelfLifeDays),
+      defaultExpiryDate: "",
       regions: catalogMatch?.regions || ["all"],
       needsEnrichment: Boolean(storeMatch.needsEnrichment),
     };
@@ -81,7 +81,7 @@ export function lookupBarcodeForInbound(rawBarcode, storeProducts = [], region =
       purchasePrice: catalogMatch.defaultCost,
       sellingPrice: catalogMatch.defaultMrp,
       isFastExpirable: Boolean(catalogMatch.isFastExpirable),
-      defaultExpiryDate: estimateExpiryDate(catalogMatch.shelfLifeDays),
+      defaultExpiryDate: "",
       regions: catalogMatch.regions,
       regionMatched: regionBoost,
       needsEnrichment: false,
@@ -283,7 +283,7 @@ export function searchCatalogWithRegion(query, storeProducts = [], region = "all
       purchasePrice: c.defaultCost,
       sellingPrice: c.defaultMrp,
       isFastExpirable: Boolean(c.isFastExpirable),
-      defaultExpiryDate: estimateExpiryDate(c.shelfLifeDays),
+      defaultExpiryDate: "",
       regions: c.regions,
       score,
     });
