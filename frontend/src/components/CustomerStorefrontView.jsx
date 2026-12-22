@@ -41,6 +41,11 @@ import {
   saveLocalDelivery,
   readLocalDeliveries,
 } from "../utils/deliveryHelper";
+import {
+  VOICE_LANGUAGES,
+  matchesKiranaQuery,
+  pickBestVoiceTranscript,
+} from "../utils/kiranaSearch";
 import ProductPhotoSlider from "./ProductPhotoSlider";
 import CustomerAuthModal from "./CustomerAuthModal";
 import CustomerProfileModal from "./CustomerProfileModal";
@@ -105,6 +110,13 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   // Voice search state
   const [isListening, setIsListening] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState("");
+  const [voiceLang, setVoiceLang] = useState(() => {
+    try {
+      return localStorage.getItem("kiranastock_voice_lang") || "en-IN";
+    } catch {
+      return "en-IN";
+    }
+  });
   const recognitionRef = useRef(null);
 
   // Product photo lightbox state: { item, photos, index }
@@ -302,6 +314,15 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     saveCustomerProfile(next);
   }, [customerName, customerPhone, customerAddress]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleCycleVoiceLang = (nextCode) => {
+    setVoiceLang(nextCode);
+    try {
+      localStorage.setItem("kiranastock_voice_lang", nextCode);
+    } catch {}
+    const langObj = VOICE_LANGUAGES.find((l) => l.code === nextCode);
+    setVoiceMessage(`Voice language: ${langObj?.label || nextCode}`);
+  };
+
   const handleVoiceSearch = () => {
     setVoiceMessage("");
     const SpeechRecognition =
@@ -322,21 +343,44 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
 
     try {
       const recognition = new SpeechRecognition();
-      recognition.lang = "en-IN";
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
+      recognition.lang = voiceLang || "en-IN";
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
       recognitionRef.current = recognition;
 
       recognition.onstart = () => {
         setIsListening(true);
-        setVoiceMessage("Listening… speak product name (e.g. Amul milk, atta, sugar)");
+        const langObj = VOICE_LANGUAGES.find((l) => l.code === voiceLang);
+        setVoiceMessage(
+          `Listening (${langObj?.short || "EN"})… say item (e.g. "sarso tel", "amul doodh", "cheeni")`
+        );
       };
       recognition.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript || "";
-        if (transcript) {
-          setSearch(transcript.replace(/[.,!?]+$/g, "").trim());
+        const result = event.results?.[event.results.length - 1];
+        if (!result) return;
+
+        // Live preview while user is still speaking
+        if (!result.isFinal) {
+          const interim = result[0]?.transcript || "";
+          if (interim) setVoiceMessage(`Hearing: "${interim}"`);
+          return;
+        }
+
+        // Collect Google Speech's top 3 alternatives and pick the one matching real shop items
+        const alternatives = [];
+        for (let i = 0; i < result.length; i += 1) {
+          if (result[i]?.transcript) alternatives.push(result[i].transcript);
+        }
+        const best = pickBestVoiceTranscript(alternatives, items);
+        if (best) {
+          setSearch(best);
           setSelectedCategory("All");
-          setVoiceMessage(`Searched for "${transcript.trim()}"`);
+          const matchCount = items.filter((it) => matchesKiranaQuery(it, best)).length;
+          setVoiceMessage(
+            matchCount > 0
+              ? `Found ${matchCount} item${matchCount === 1 ? "" : "s"} for "${best}"`
+              : `No match for "${best}" — try switching voice language (EN / हिं / ગુ)`
+          );
         }
       };
       recognition.onerror = (event) => {
@@ -388,7 +432,6 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   };
 
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (hideOutOfStockOnline && !item.inStock) {
         return false;
@@ -396,11 +439,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       if (selectedCategory !== "All" && (item.category || "General") !== selectedCategory) {
         return false;
       }
-      if (
-        q &&
-        !item.name.toLowerCase().includes(q) &&
-        !(item.category || "").toLowerCase().includes(q)
-      ) {
+      if (search.trim() && !matchesKiranaQuery(item, search)) {
         return false;
       }
       return true;
@@ -744,16 +783,16 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
             </div>
           )}
 
-          {/* Search Bar with Voice Search Mic */}
-          <div className="space-y-1">
+          {/* Search Bar with Voice Language Selector + Smart Mic */}
+          <div className="space-y-1.5">
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search milk, atta, biscuits, oil..."
-                className="w-full min-w-0 pl-9 pr-20 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                placeholder="Search milk, doodh, sarso tel, cheeni..."
+                className="w-full min-w-0 pl-9 pr-32 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
               <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
                 {search && (
@@ -766,6 +805,18 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
+                <select
+                  value={voiceLang}
+                  onChange={(e) => handleCycleVoiceLang(e.target.value)}
+                  aria-label="Voice search language"
+                  className="h-8 px-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[10px] font-bold text-slate-700 cursor-pointer focus:outline-none"
+                >
+                  {VOICE_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.short}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={handleVoiceSearch}
