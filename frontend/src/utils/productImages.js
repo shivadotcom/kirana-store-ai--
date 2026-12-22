@@ -4,7 +4,7 @@
 // 3. Free ₹0 live lookup via Open Food Facts (front + nutrition/ingredients back panel)
 //    cached in localStorage for instant repeat loads.
 
-const PHOTO_CACHE_KEY = "kiranastock_real_photos_v1";
+const PHOTO_CACHE_KEY = "kiranastock_real_photos_v2";
 
 const BUNDLED_REAL_PHOTOS = [
   {
@@ -130,19 +130,43 @@ export async function fetchRealProductPhotos(item = {}) {
       }
     }
 
-    // Fallback: search by clean product name in Open Food Facts (prefer India products)
+    // Fallback: smart multi-database search by product name (Food + Beauty/Personal Care + General Products)
     if (photos.length === 0 && item.name) {
-      const cleanQuery = String(item.name)
-        .replace(/\([^)]*\)/g, "")
-        .replace(/₹\s*\d+/g, "")
+      const baseQuery = String(item.name)
+        .replace(/\([^)]*\)/g, " ")
+        .replace(/₹\s*\d+/g, " ")
+        .replace(/\b(pure|hygienic|original|shudh|100%|nagpur|spiced|bathing|powder|whole|wheat)\b/gi, " ")
+        .replace(/[&/,+-]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      if (cleanQuery.length >= 3) {
-        const url = `https://in.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
-          cleanQuery
-        )}&search_simple=1&action=process&json=1&page_size=3&fields=product_name,image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`;
-        const res = await fetch(url);
-        if (res.ok) {
+
+      const words = baseQuery.split(" ").filter(Boolean);
+      const queries = Array.from(
+        new Set(
+          [baseQuery, words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(
+            (q) => q.length >= 3
+          )
+        )
+      );
+
+      const categoryLower = String(item.category || "").toLowerCase();
+      const hosts =
+        categoryLower.includes("personal") || categoryLower.includes("care") || categoryLower.includes("soap")
+          ? ["world.openbeautyfacts.org", "in.openfoodfacts.org", "world.openproductsfacts.org"]
+          : categoryLower.includes("home") || categoryLower.includes("clean")
+            ? ["world.openproductsfacts.org", "in.openfoodfacts.org", "world.openbeautyfacts.org"]
+            : ["in.openfoodfacts.org", "world.openfoodfacts.org", "world.openbeautyfacts.org"];
+
+      const searchFields =
+        "product_name,image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url";
+
+      for (const query of queries) {
+        for (const host of hosts) {
+          const url = `https://${host}/cgi/search.pl?search_terms=${encodeURIComponent(
+            query
+          )}&search_simple=1&action=process&json=1&page_size=4&fields=${searchFields}`;
+          const res = await fetch(url);
+          if (!res.ok) continue;
           const data = await res.json();
           const products = Array.isArray(data?.products) ? data.products : [];
           for (const p of products) {
@@ -152,7 +176,9 @@ export async function fetchRealProductPhotos(item = {}) {
               break;
             }
           }
+          if (photos.length > 0) break;
         }
+        if (photos.length > 0) break;
       }
     }
   } catch {
