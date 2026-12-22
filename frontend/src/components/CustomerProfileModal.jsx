@@ -70,7 +70,7 @@ export default function CustomerProfileModal({
       setLocMsg("");
       setSavedToast(false);
     }
-  }, [open, profile]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open || !profile) return null;
 
@@ -448,9 +448,20 @@ export default function CustomerProfileModal({
               <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <button
                   type="submit"
-                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer"
+                  className={`flex-1 min-h-[42px] px-4 rounded-xl text-white font-bold shadow-xs cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    savedToast
+                      ? "bg-emerald-700"
+                      : "bg-emerald-600 hover:bg-emerald-700"
+                  }`}
                 >
-                  Save Details
+                  {savedToast ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Saved ✓</span>
+                    </>
+                  ) : (
+                    <span>Save Details</span>
+                  )}
                 </button>
                 <button
                   type="button"
