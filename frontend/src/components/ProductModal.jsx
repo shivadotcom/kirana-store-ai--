@@ -9,10 +9,12 @@ import {
   AlertTriangle,
   ChevronDown,
   Zap,
+  ImagePlus,
 } from "lucide-react";
 import { decodeBarcodeExpiry, parseGs1Barcode, getExpiryStatus } from "../utils/barcodeHelper";
 import { lookupBarcodeForInbound, lookupBarcodeOnline, searchCatalogWithRegion } from "../utils/inboundEngine";
 import { MASTER_CATALOG_SKUS, isCategoryFastExpirable } from "../data/masterCatalog";
+import { compressImageToDataUrl, saveMasterProductPhotos } from "../utils/productImages";
 import CameraBarcodeScanner from "./CameraBarcodeScanner";
 import QuickExpiryPicker from "./QuickExpiryPicker";
 
@@ -50,7 +52,11 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
     isFastExpirable: false,
     clearanceDiscountPrice: "",
     catalogSkuId: null,
+    frontPhoto: "",
+    backPhoto: "",
   });
+
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const [expiryInputMode, setExpiryInputMode] = useState("manual"); // 'manual' | 'barcode'
   const [showMore, setShowMore] = useState(false);
@@ -82,6 +88,8 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
           editingProduct.isFastExpirable ?? isCategoryFastExpirable(editingProduct.category),
         clearanceDiscountPrice: editingProduct.clearanceDiscountPrice ?? "",
         catalogSkuId: editingProduct.catalogSkuId || null,
+        frontPhoto: editingProduct.images?.[0] || editingProduct.imageUrl || "",
+        backPhoto: editingProduct.images?.[1] || "",
       });
       setExpiryInputMode(editingProduct.barcode ? "barcode" : "manual");
       setShowMore(Boolean(editingProduct.supplierName || editingProduct.supplierPhone));
@@ -102,6 +110,8 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
         isFastExpirable: false,
         clearanceDiscountPrice: "",
         catalogSkuId: null,
+        frontPhoto: "",
+        backPhoto: "",
       });
       setExpiryInputMode("manual");
       setShowMore(false);
@@ -278,11 +288,28 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
     return Object.keys(errs).length === 0;
   };
 
+  const handlePhotoUpload = async (slot, file) => {
+    if (!file) return;
+    setPhotoUploading(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 480, 0.72);
+      setFormData((prev) => ({
+        ...prev,
+        [slot]: dataUrl,
+      }));
+    } catch (err) {
+      console.warn("Image compression failed:", err);
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!validate()) return;
 
-    onSave({
+    const images = [formData.frontPhoto, formData.backPhoto].filter(Boolean);
+    const payload = {
       ...formData,
       currentStock: Number(formData.currentStock),
       minStock: Number(formData.minStock),
@@ -293,10 +320,21 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
       expiryDate: formData.expiryDate || "",
       isFastExpirable: Boolean(formData.isFastExpirable),
       needsEnrichment: false,
+      images,
       clearanceDiscountPrice: formData.clearanceDiscountPrice
         ? Number(formData.clearanceDiscountPrice)
         : Math.round(Number(formData.sellingPrice) * 0.88),
-    });
+    };
+    delete payload.frontPhoto;
+    delete payload.backPhoto;
+
+    // Contribute uploaded photos to the shared SaaS Master Photo Catalog
+    // so every future shop onboarding this product gets them automatically.
+    if (images.length > 0) {
+      saveMasterProductPhotos(payload, images);
+    }
+
+    onSave(payload);
     onClose();
   };
 
@@ -771,6 +809,71 @@ export default function ProductModal({ isOpen, onClose, onSave, editingProduct, 
                       ))}
                     </div>
                   )}
+
+                  {/* Shared SaaS Product Photos (Front & Back Details) */}
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-700 text-[11px] flex items-center gap-1.5">
+                        <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Product Photos (Shared across stores)</span>
+                      </span>
+                      {photoUploading && (
+                        <span className="text-[10px] text-emerald-600 font-semibold">
+                          Compressing...
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {[
+                        { slot: "frontPhoto", label: "Front Pack" },
+                        { slot: "backPhoto", label: "Back Details" },
+                      ].map(({ slot, label }) => {
+                        const preview = formData[slot];
+                        return (
+                          <div
+                            key={slot}
+                            className="relative rounded-xl border border-dashed border-slate-300 bg-slate-50 p-2 flex flex-col items-center justify-center gap-1.5 min-h-[96px]"
+                          >
+                            {preview ? (
+                              <>
+                                <img
+                                  src={preview}
+                                  alt={label}
+                                  className="w-16 h-16 object-contain rounded-lg bg-white border border-slate-200"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setFormData((prev) => ({ ...prev, [slot]: "" }))}
+                                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                                  aria-label={`Remove ${label}`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                                <span className="text-[10px] font-semibold text-emerald-700">
+                                  {label}
+                                </span>
+                              </>
+                            ) : (
+                              <label className="w-full h-full flex flex-col items-center justify-center gap-1 cursor-pointer text-slate-500 hover:text-emerald-700">
+                                <Camera className="w-4 h-4" />
+                                <span className="text-[10px] font-bold">{label}</span>
+                                <span className="text-[9px] text-slate-400">Snap or Upload</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => {
+                                    handlePhotoUpload(slot, e.target.files?.[0]);
+                                    e.target.value = "";
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

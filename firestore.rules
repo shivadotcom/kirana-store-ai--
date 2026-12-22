@@ -29,6 +29,17 @@ service cloud.firestore {
       allow create, update, delete: if isOwner(uid);
     }
 
+    // Shared SaaS Master Product Photo Catalog (upload once, benefit every future store).
+    // Public get by exact barcode/slug key for storefronts; only signed-in shopkeepers can contribute.
+    match /masterProductPhotos/{photoKey} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && request.resource.data.images is list
+        && request.resource.data.images.size() <= 2;
+      allow delete: if false;
+    }
+
     // Default deny everything else
     match /{document=**} {
       allow read, write: if false;
