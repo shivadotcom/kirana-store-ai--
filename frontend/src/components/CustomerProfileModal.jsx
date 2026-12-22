@@ -1,0 +1,314 @@
+import React, { useState, useEffect } from "react";
+import {
+  X,
+  User,
+  ShoppingBag,
+  ShieldCheck,
+  MapPin,
+  Phone,
+  Mail,
+  LogOut,
+  CheckCircle2,
+  RotateCcw,
+  Clock,
+} from "lucide-react";
+import { formatINR } from "../utils/calculator";
+
+export default function CustomerProfileModal({
+  open,
+  onClose,
+  profile,
+  onSaveProfile,
+  onLogout,
+  orders = [],
+  onReorder,
+  storeName = "Kirana Store",
+}) {
+  const [tab, setTab] = useState("profile"); // 'profile' | 'orders'
+  const [name, setName] = useState(profile?.name || "");
+  const [phone, setPhone] = useState(profile?.phone || "");
+  const [address, setAddress] = useState(profile?.address || "");
+  const [savedToast, setSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setName(profile?.name || "");
+      setPhone(profile?.phone || "");
+      setAddress(profile?.address || "");
+      setSavedToast(false);
+    }
+  }, [open, profile]);
+
+  if (!open || !profile) return null;
+
+  const initials = (profile.name || profile.email || "C")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+
+  const totalSpent = orders.reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    onSaveProfile({
+      ...profile,
+      name: name.trim() || profile.name,
+      phone: phone.trim(),
+      address: address.trim(),
+    });
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2500);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+        {/* Header */}
+        <div className="p-4 sm:p-5 bg-emerald-700 text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-white/20 text-white font-black text-base flex items-center justify-center shrink-0">
+              {initials || "C"}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold truncate leading-tight">
+                {profile.name || "Customer"}
+              </h2>
+              <div className="text-[11px] text-emerald-100 flex items-center gap-1 mt-0.5 truncate">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {profile.provider}
+                  {profile.verified ? " • Verified" : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Close profile"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Quick Stats Strip */}
+        <div className="grid grid-cols-2 divide-x divide-slate-100 bg-slate-50 border-b border-slate-200 text-center py-2.5">
+          <div>
+            <div className="text-sm font-black text-slate-900">{orders.length}</div>
+            <div className="text-[10px] font-semibold text-slate-500">Orders Placed</div>
+          </div>
+          <div>
+            <div className="text-sm font-black text-emerald-700">{formatINR(totalSpent)}</div>
+            <div className="text-[10px] font-semibold text-slate-500">Total Ordered</div>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="p-2 border-b border-slate-100 bg-white">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+            <button
+              type="button"
+              onClick={() => setTab("profile")}
+              className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                tab === "profile"
+                  ? "bg-white text-emerald-700 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span>My Details</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("orders")}
+              className={`min-h-[38px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                tab === "orders"
+                  ? "bg-white text-emerald-700 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+              <span>Orders ({orders.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 sm:p-5 overflow-y-auto text-xs flex-1">
+          {tab === "profile" ? (
+            <form onSubmit={handleSave} className="space-y-3.5">
+              {profile.email && (
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1 flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Email (Verified)</span>
+                  </label>
+                  <div className="w-full px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-600 truncate">
+                    {profile.email}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Phone / WhatsApp Number</span>
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="98XXXXXXXX"
+                  className="w-full px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Saved Delivery Address &amp; Landmark</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="House / Flat, Street, Landmark"
+                  className="w-full px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                />
+              </div>
+
+              {savedToast && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Details saved for fast checkout!</span>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer"
+                >
+                  Save Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLogout();
+                    onClose();
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-3">
+              {orders.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <ShoppingBag className="w-9 h-9 text-slate-300 mx-auto" />
+                  <div className="font-bold text-slate-700">No orders yet</div>
+                  <p className="text-[11px] text-slate-500">
+                    Orders you place on {storeName} will appear here for easy 1-tap reordering.
+                  </p>
+                </div>
+              ) : (
+                orders.map((order) => {
+                  const dateLabel = order.createdAt
+                    ? new Date(order.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "";
+                  return (
+                    <div
+                      key={order.id}
+                      className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <span>Order #{order.id.slice(-5).toUpperCase()}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                              Sent on WhatsApp
+                            </span>
+                          </div>
+                          {dateLabel && (
+                            <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                              <Clock className="w-3 h-3" />
+                              <span>{dateLabel}</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-black text-emerald-700">
+                            {formatINR(order.grandTotal)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {order.deliveryFee > 0
+                              ? `Incl. ₹${order.deliveryFee + order.handlingFee} fee`
+                              : "FREE delivery"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-slate-700 space-y-0.5 border-t border-slate-200/70 pt-2">
+                        {(order.items || []).map((item, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              {item.name} × {item.qty}
+                            </span>
+                            <span className="font-semibold shrink-0">
+                              {formatINR(item.sellingPrice * item.qty)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {order.paymentPref}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onReorder(order);
+                            onClose();
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reorder</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

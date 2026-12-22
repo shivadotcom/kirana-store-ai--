@@ -28,8 +28,10 @@ import { loadPublicStorefront } from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
 import ProductPhotoSlider from "./ProductPhotoSlider";
 import CustomerAuthModal from "./CustomerAuthModal";
+import CustomerProfileModal from "./CustomerProfileModal";
 
 const CUSTOMER_STORAGE_KEY = "kiranastock_customer_profile_v1";
+const CUSTOMER_ORDERS_KEY = "kiranastock_customer_orders_v1";
 const SMALL_ORDER_DELIVERY_FEE = 30;
 const SMALL_ORDER_HANDLING_FEE = 5;
 
@@ -52,6 +54,29 @@ function saveCustomerProfile(profile) {
   } catch {}
 }
 
+function loadSavedOrders(storeId) {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_ORDERS_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    return Array.isArray(all[storeId]) ? all[storeId] : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomerOrder(storeId, order) {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_ORDERS_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    const existing = Array.isArray(all[storeId]) ? all[storeId] : [];
+    all[storeId] = [order, ...existing].slice(0, 30);
+    localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(all));
+    return all[storeId];
+  } catch {
+    return [order];
+  }
+}
+
 export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [store, setStore] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -69,9 +94,11 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   // Product photo lightbox state: { item, photos, index }
   const [photoPreview, setPhotoPreview] = useState(null);
 
-  // Customer auth state
+  // Customer auth & profile state
   const [customerProfile, setCustomerProfile] = useState(() => loadSavedCustomer());
   const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [customerOrders, setCustomerOrders] = useState(() => loadSavedOrders(storeId));
 
   // Checkout sheet state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -313,11 +340,45 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   };
 
   const handleCopyOrder = async () => {
+    recordOrderSnapshot();
     try {
       await navigator.clipboard.writeText(buildOrderMessage());
       setCopiedOrder(true);
       setTimeout(() => setCopiedOrder(false), 2000);
     } catch (_) {}
+  };
+
+  const recordOrderSnapshot = () => {
+    if (cartItems.length === 0) return;
+    const order = {
+      id: `ord_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      items: cartItems.map((i) => ({
+        id: i.id,
+        name: i.name,
+        qty: i.qty,
+        sellingPrice: i.sellingPrice,
+        unit: i.unit,
+      })),
+      subtotal: cartSubtotal,
+      deliveryFee,
+      handlingFee,
+      grandTotal,
+      paymentPref,
+    };
+    const updated = saveCustomerOrder(storeId, order);
+    setCustomerOrders(updated);
+  };
+
+  const handleReorder = (order) => {
+    const nextCart = {};
+    (order.items || []).forEach((item) => {
+      if (item.id && item.qty > 0) {
+        nextCart[item.id] = item.qty;
+      }
+    });
+    setCart(nextCart);
+    setCheckoutOpen(true);
   };
 
   const cleanStorePhone = String(store?.phone || "").replace(/[^0-9]/g, "");
@@ -389,9 +450,9 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
               {customerProfile ? (
                 <button
                   type="button"
-                  onClick={() => setAuthOpen(true)}
+                  onClick={() => setProfileOpen(true)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold max-w-[116px] cursor-pointer"
-                  title={`Signed in via ${customerProfile.provider}`}
+                  title="View Profile & Orders"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span className="truncate">
@@ -909,6 +970,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={recordOrderSnapshot}
                   className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#047857] hover:bg-[#065f46] text-white font-bold flex items-center justify-center gap-1.5"
                 >
                   <MessageSquare className="w-4 h-4" />
@@ -1007,12 +1069,24 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
         </div>
       )}
 
-      {/* Customer Login Modal (Phone OTP / WhatsApp / Email / Google) */}
+      {/* Customer Login Modal (Google / Email) */}
       <CustomerAuthModal
         open={authOpen}
         onClose={() => setAuthOpen(false)}
         initialProfile={customerProfile}
         onAuthenticated={handleCustomerAuthenticated}
+        storeName={store.storeName}
+      />
+
+      {/* Customer Profile & Order History Modal */}
+      <CustomerProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        profile={customerProfile}
+        onSaveProfile={handleCustomerAuthenticated}
+        onLogout={handleCustomerLogout}
+        orders={customerOrders}
+        onReorder={handleReorder}
         storeName={store.storeName}
       />
     </div>
