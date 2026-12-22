@@ -26,7 +26,7 @@ import { signOut } from "firebase/auth";
 import { customerAuth } from "../firebase";
 import { loadPublicStorefront } from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
-import { getProductTwoPhotos } from "../utils/productImages";
+import ProductPhotoSlider from "./ProductPhotoSlider";
 import CustomerAuthModal from "./CustomerAuthModal";
 
 const CUSTOMER_STORAGE_KEY = "kiranastock_customer_profile_v1";
@@ -521,92 +521,77 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {filteredItems.map((item) => {
               const qty = cart[item.id] || 0;
-              const photos = getProductTwoPhotos(item);
               return (
                 <div
                   key={item.id}
-                  className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2.5 min-w-0"
+                  className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 shadow-2xs flex items-center gap-3 min-w-0"
                 >
-                  {/* 2 Product Photos Strip */}
-                  <div className="grid grid-cols-2 gap-2">
-                    {photos.map((photo, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setPhotoPreview({ item, photos, index: idx })}
-                        className="group rounded-xl overflow-hidden border border-slate-200/80 bg-slate-50 flex flex-col cursor-pointer"
-                        aria-label={`View ${item.name} ${photo.label}`}
-                      >
-                        <div className="w-full aspect-square flex items-center justify-center overflow-hidden">
-                          <img
-                            src={photo.src}
-                            alt={`${item.name} - ${photo.label}`}
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                          />
-                        </div>
-                        <span className="w-full text-[9px] font-bold bg-slate-100 text-slate-700 border-t border-slate-200/70 py-1 px-1 text-center truncate">
-                          {idx + 1}/2 • {photo.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                  {/* Single Compact Real Photo Slider (Front + Swipe/Arrow to Back Panel) */}
+                  <ProductPhotoSlider
+                    item={item}
+                    onOpenLightbox={(payload) => setPhotoPreview(payload)}
+                  />
 
                   {/* Product Info + Add/Stepper */}
-                  <div className="flex items-end justify-between gap-2.5 min-w-0">
-                    <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 flex flex-col justify-between gap-2 self-stretch py-0.5">
+                    <div className="min-w-0">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
                         {item.category}
                       </div>
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug mt-0.5 break-words">
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug mt-0.5 line-clamp-2 break-words">
                         {item.name}
                       </h3>
-                      <div className="flex items-center flex-wrap gap-1.5 mt-1">
-                        <span className="text-sm sm:text-base font-black text-slate-900">
-                          {formatINR(item.sellingPrice)}
-                        </span>
-                        <span className="text-[11px] text-slate-400">/ {item.unit}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline flex-wrap gap-x-1">
+                          <span className="text-sm sm:text-base font-black text-slate-900">
+                            {formatINR(item.sellingPrice)}
+                          </span>
+                          <span className="text-[10px] text-slate-400">/ {item.unit}</span>
+                        </div>
                         {!item.inStock && (
-                          <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">
                             Out of Stock
                           </span>
                         )}
                       </div>
-                    </div>
 
-                    {item.inStock && (
-                      <div className="shrink-0">
-                        {qty === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => updateCart(item.id, 1)}
-                            className="min-h-[40px] px-4 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 active:scale-[0.97] text-xs font-black cursor-pointer transition-all"
-                          >
-                            + ADD
-                          </button>
-                        ) : (
-                          <div className="flex items-center rounded-xl bg-emerald-600 text-white overflow-hidden shadow-xs">
-                            <button
-                              type="button"
-                              onClick={() => updateCart(item.id, -1)}
-                              className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
-                              aria-label="Decrease quantity"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="w-7 text-center text-xs font-black">{qty}</span>
+                      {item.inStock && (
+                        <div className="shrink-0">
+                          {qty === 0 ? (
                             <button
                               type="button"
                               onClick={() => updateCart(item.id, 1)}
-                              className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
-                              aria-label="Increase quantity"
+                              className="min-h-[38px] px-3.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 active:scale-[0.97] text-xs font-black cursor-pointer transition-all"
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              + ADD
                             </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                          ) : (
+                            <div className="flex items-center rounded-xl bg-emerald-600 text-white overflow-hidden shadow-xs">
+                              <button
+                                type="button"
+                                onClick={() => updateCart(item.id, -1)}
+                                className="w-8 h-9 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
+                                aria-label="Decrease quantity"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="w-6 text-center text-xs font-black">{qty}</span>
+                              <button
+                                type="button"
+                                onClick={() => updateCart(item.id, 1)}
+                                className="w-8 h-9 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
+                                aria-label="Increase quantity"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

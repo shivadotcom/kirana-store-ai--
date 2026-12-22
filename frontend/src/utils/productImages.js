@@ -1,125 +1,53 @@
-// Helper to provide 2 crisp, instant-loading product visuals (Front Pack & Back/Info View)
-// Supports real custom image URLs when present (item.images / item.imageUrl),
-// and falls back to clean category-styled SVG cards that work offline on slow networks.
+// Real product photo resolver:
+// 1. Custom uploaded images on product (item.images / item.imageUrl)
+// 2. Bundled real photos in /public/products/ (e.g. Amul Gold Front & Back)
+// 3. Free ₹0 live lookup via Open Food Facts (front + nutrition/ingredients back panel)
+//    cached in localStorage for instant repeat loads.
 
-const CATEGORY_THEMES = {
-  "Dairy & Cold": { bg: "#eff6ff", accent: "#2563eb", label: "FRESH DAIRY", emoji: "🥛" },
-  "Bakery & Bread": { bg: "#fffbeb", accent: "#d97706", label: "FRESH BAKERY", emoji: "🍞" },
-  "Snacks & Biscuits": { bg: "#fef3c7", accent: "#b45309", label: "SNACKS", emoji: "🍪" },
-  "Staples & Grains": { bg: "#f0fdf4", accent: "#059669", label: "STAPLES", emoji: "🌾" },
-  "Staples & Spices": { bg: "#fef2f2", accent: "#dc2626", label: "SPICES", emoji: "🌶️" },
-  Beverages: { bg: "#f0f9ff", accent: "#0284c7", label: "BEVERAGE", emoji: "☕" },
-  "Personal Care": { bg: "#fdf2f8", accent: "#db2777", label: "PERSONAL CARE", emoji: "🧴" },
-  "Home Care": { bg: "#ecfeff", accent: "#0891b2", label: "HOME CARE", emoji: "🧼" },
-  "Packaged Food": { bg: "#fff7ed", accent: "#ea580c", label: "PACKAGED FOOD", emoji: "🍜" },
-  Oil: { bg: "#fefce8", accent: "#ca8a04", label: "COOKING OIL", emoji: "🫙" },
-};
+const PHOTO_CACHE_KEY = "kiranastock_real_photos_v1";
 
-export function getCategoryTheme(category = "") {
-  const key = Object.keys(CATEGORY_THEMES).find(
-    (k) => k.toLowerCase() === String(category).trim().toLowerCase()
-  );
-  if (key) return CATEGORY_THEMES[key];
+const BUNDLED_REAL_PHOTOS = [
+  {
+    match: /amul\s*gold/i,
+    photos: [
+      { src: "/products/amul-gold-front.jpg", label: "Front Pack" },
+      { src: "/products/amul-gold-back.jpg", label: "Back Details" },
+    ],
+  },
+];
 
-  const lower = String(category).toLowerCase();
-  if (lower.includes("dairy") || lower.includes("milk") || lower.includes("cold")) {
-    return CATEGORY_THEMES["Dairy & Cold"];
+let memoryCache = null;
+
+function readCache() {
+  if (memoryCache) return memoryCache;
+  try {
+    const raw = localStorage.getItem(PHOTO_CACHE_KEY);
+    memoryCache = raw ? JSON.parse(raw) : {};
+  } catch {
+    memoryCache = {};
   }
-  if (lower.includes("bread") || lower.includes("bakery")) {
-    return CATEGORY_THEMES["Bakery & Bread"];
-  }
-  if (lower.includes("biscuit") || lower.includes("snack") || lower.includes("namkeen")) {
-    return CATEGORY_THEMES["Snacks & Biscuits"];
-  }
-  if (lower.includes("spice") || lower.includes("masala")) {
-    return CATEGORY_THEMES["Staples & Spices"];
-  }
-  if (lower.includes("staple") || lower.includes("grain") || lower.includes("atta") || lower.includes("rice")) {
-    return CATEGORY_THEMES["Staples & Grains"];
-  }
-  if (lower.includes("tea") || lower.includes("coffee") || lower.includes("drink") || lower.includes("bev")) {
-    return CATEGORY_THEMES["Beverages"];
-  }
-  if (lower.includes("soap") || lower.includes("personal") || lower.includes("hair") || lower.includes("care")) {
-    return CATEGORY_THEMES["Personal Care"];
-  }
-  if (lower.includes("clean") || lower.includes("detergent") || lower.includes("home")) {
-    return CATEGORY_THEMES["Home Care"];
-  }
-  return { bg: "#f1f5f9", accent: "#047857", label: "KIRANA ITEM", emoji: "🛒" };
+  return memoryCache;
 }
 
-function escapeXml(str = "") {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+function writeCache(cache) {
+  memoryCache = cache;
+  try {
+    localStorage.setItem(PHOTO_CACHE_KEY, JSON.stringify(cache));
+  } catch {}
 }
 
-function extractPackSize(name = "") {
-  const match = String(name).match(
-    /(\d+(?:\.\d+)?\s*(?:kg|g|gm|ml|l|ltr|pcs|pack|packs|x\s*\d+))/i
-  );
-  return match ? match[1].toUpperCase() : "STANDARD";
-}
-
-function extractShortTitle(name = "") {
-  const cleaned = String(name).replace(/\([^)]*\)/g, "").trim();
-  const words = cleaned.split(/\s+/).slice(0, 3).join(" ");
-  return words.length > 20 ? `${words.slice(0, 18)}…` : words || "Product";
-}
-
-function buildFrontPackSvg(item) {
-  const theme = getCategoryTheme(item.category);
-  const title = escapeXml(extractShortTitle(item.name));
-  const pack = escapeXml(extractPackSize(item.name));
-  const label = escapeXml(theme.label);
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
-    <rect width="240" height="240" rx="28" fill="${theme.bg}"/>
-    <rect x="24" y="20" width="192" height="28" rx="14" fill="${theme.accent}" fill-opacity="0.14"/>
-    <text x="120" y="39" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="800" fill="${theme.accent}" text-anchor="middle" letter-spacing="1">${label}</text>
-    <circle cx="120" cy="112" r="50" fill="#ffffff" stroke="${theme.accent}" stroke-opacity="0.22" stroke-width="2"/>
-    <text x="120" y="128" font-size="48" text-anchor="middle">${theme.emoji}</text>
-    <text x="120" y="190" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="800" fill="#0f172a" text-anchor="middle">${title}</text>
-    <rect x="70" y="202" width="100" height="22" rx="11" fill="${theme.accent}"/>
-    <text x="120" y="217" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="800" fill="#ffffff" text-anchor="middle">${pack}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-function buildInfoLabelSvg(item) {
-  const theme = getCategoryTheme(item.category);
-  const price = Number(item.sellingPrice) || 0;
-  const unit = escapeXml(item.unit || "Unit");
-  const pack = escapeXml(extractPackSize(item.name));
-  const code = escapeXml(String(item.barcode || item.id || "KIRANA").slice(-10).toUpperCase());
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
-    <rect width="240" height="240" rx="28" fill="#ffffff" stroke="#e2e8f0" stroke-width="4"/>
-    <rect x="20" y="20" width="200" height="58" rx="16" fill="${theme.bg}"/>
-    <text x="120" y="42" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="800" fill="${theme.accent}" text-anchor="middle" letter-spacing="1">PACK DETAILS &amp; MRP</text>
-    <text x="120" y="68" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="900" fill="#0f172a" text-anchor="middle">₹${price}</text>
-    <rect x="24" y="96" width="192" height="1" fill="#e2e8f0"/>
-    <text x="32" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#64748b">PACK SIZE</text>
-    <text x="208" y="122" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#0f172a" text-anchor="end">${pack}</text>
-    <text x="32" y="148" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#64748b">UNIT</text>
-    <text x="208" y="148" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#0f172a" text-anchor="end">${unit}</text>
-    <text x="32" y="174" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#64748b">QUALITY</text>
-    <text x="208" y="174" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="800" fill="#059669" text-anchor="end">FRESH STOCK ✓</text>
-    <rect x="44" y="190" width="152" height="28" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
-    <text x="120" y="208" font-family="monospace" font-size="11" font-weight="700" fill="#334155" text-anchor="middle" letter-spacing="1.5">${code}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+function getCacheKey(item = {}) {
+  if (item.barcode && String(item.barcode).trim().length >= 8) {
+    return `bc:${String(item.barcode).trim()}`;
+  }
+  return `name:${String(item.name || "").trim().toLowerCase()}`;
 }
 
 /**
- * Returns exactly 2 product photos/visuals for recognition:
- * [{ src, label }, { src, label }]
+ * Returns immediately available real photos for a product (sync).
+ * Empty array if none are cached/bundled yet.
  */
-export function getProductTwoPhotos(item = {}) {
+export function getImmediateRealPhotos(item = {}) {
   const customImages = Array.isArray(item.images)
     ? item.images.filter(Boolean).slice(0, 2)
     : item.imageUrl
@@ -128,19 +56,110 @@ export function getProductTwoPhotos(item = {}) {
 
   if (customImages.length >= 2) {
     return [
-      { src: customImages[0], label: "Front View" },
-      { src: customImages[1], label: "Pack Info" },
+      { src: customImages[0], label: "Front Pack" },
+      { src: customImages[1], label: "Back Details" },
     ];
   }
   if (customImages.length === 1) {
-    return [
-      { src: customImages[0], label: "Front View" },
-      { src: buildInfoLabelSvg(item), label: "Pack Info" },
-    ];
+    return [{ src: customImages[0], label: "Front Pack" }];
   }
 
-  return [
-    { src: buildFrontPackSvg(item), label: "Front Pack" },
-    { src: buildInfoLabelSvg(item), label: "Pack Info" },
-  ];
+  const name = String(item.name || "");
+  for (const entry of BUNDLED_REAL_PHOTOS) {
+    if (entry.match.test(name)) {
+      return entry.photos;
+    }
+  }
+
+  const cache = readCache();
+  const key = getCacheKey(item);
+  if (Array.isArray(cache[key]) && cache[key].length > 0) {
+    return cache[key];
+  }
+
+  return [];
+}
+
+function extractOffPhotos(product) {
+  if (!product) return [];
+  const front = product.image_front_url || product.image_url || product.image_small_url;
+  const back =
+    product.image_nutrition_url ||
+    product.image_ingredients_url ||
+    product.image_packaging_url ||
+    product.image_front_small_url;
+
+  const list = [];
+  if (front) list.push({ src: front, label: "Front Pack" });
+  if (back && back !== front) list.push({ src: back, label: "Back Details" });
+  return list.slice(0, 2);
+}
+
+/**
+ * Async free lookup of REAL front & back packaging photos via Open Food Facts.
+ * Caches results in localStorage (including empty misses so we don't spam the API).
+ */
+export async function fetchRealProductPhotos(item = {}) {
+  const immediate = getImmediateRealPhotos(item);
+  if (immediate.length > 0) return immediate;
+
+  const cache = readCache();
+  const key = getCacheKey(item);
+  if (Object.prototype.hasOwnProperty.call(cache, key)) {
+    return cache[key] || [];
+  }
+
+  const barcode = String(item.barcode || "").replace(/[^0-9]/g, "");
+  let photos = [];
+
+  try {
+    if (barcode.length >= 8) {
+      const endpoints = [
+        `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
+        `https://world.openbeautyfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
+        `https://world.openproductsfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
+      ];
+      for (const url of endpoints) {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data?.status === 1 && data?.product) {
+          photos = extractOffPhotos(data.product);
+          if (photos.length > 0) break;
+        }
+      }
+    }
+
+    // Fallback: search by clean product name in Open Food Facts (prefer India products)
+    if (photos.length === 0 && item.name) {
+      const cleanQuery = String(item.name)
+        .replace(/\([^)]*\)/g, "")
+        .replace(/₹\s*\d+/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (cleanQuery.length >= 3) {
+        const url = `https://in.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
+          cleanQuery
+        )}&search_simple=1&action=process&json=1&page_size=3&fields=product_name,image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          const products = Array.isArray(data?.products) ? data.products : [];
+          for (const p of products) {
+            const candidate = extractOffPhotos(p);
+            if (candidate.length > 0) {
+              photos = candidate;
+              break;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore network errors silently; leave placeholder clean
+  }
+
+  cache[key] = photos;
+  writeCache(cache);
+  return photos;
 }
