@@ -1,14 +1,17 @@
-// Real product photo resolver + shared SaaS Master Photo Catalog:
-// 1. Custom uploaded images on product (item.images / item.imageUrl)
-// 2. Bundled real photos in /public/products/ (e.g. Amul Gold Front & Back)
-// 3. Shared Firestore Master Photo Catalog (masterProductPhotos/{key}) — upload once, reuse across all stores!
-// 4. Free ₹0 live lookup via Open Food / Beauty / Products Facts (front + nutrition/ingredients back panel)
-//    cached in localStorage for instant repeat loads.
+// Real product photo resolver + shared SaaS Master Photo Catalog
+//
+// Strict-match architecture (used by real retail POS / quick-commerce SaaS):
+// 1. Store's own uploaded images (item.images / item.imageUrl)
+// 2. Curated studio real photos bundled in /public/products/ (e.g. Amul Gold Front & Back)
+// 3. Shared Firestore Master Photo Catalog (masterProductPhotos/{exactBarcodeOrSlug})
+// 4. Open Food / Beauty / Products Facts — STRICT EXACT BARCODE (GTIN/EAN) MATCH ONLY
+//    (Loose name search is intentionally disabled so "Parle-G" never shows "Parle 20-20"
+//     and "Red Label" never shows "Taaza".)
 
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 
-const PHOTO_CACHE_KEY = "kiranastock_real_photos_v2";
+const PHOTO_CACHE_KEY = "kiranastock_real_photos_v3";
 const MASTER_PHOTOS_COLLECTION = "masterProductPhotos";
 
 const BUNDLED_REAL_PHOTOS = [
@@ -91,8 +94,7 @@ export function compressImageToDataUrl(file, maxSize = 480, quality = 0.72) {
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL("image/jpeg", quality);
-        resolve(dataUrl);
+        resolve(canvas.toDataURL("image/jpeg", quality));
       };
       img.src = reader.result;
     };
@@ -102,7 +104,7 @@ export function compressImageToDataUrl(file, maxSize = 480, quality = 0.72) {
 
 /**
  * Saves uploaded Front & Back photos to the shared SaaS Master Photo Catalog
- * so every future shop onboarding this barcode/product gets them automatically.
+ * so every future shop onboarding this exact barcode/product gets them automatically.
  */
 export async function saveMasterProductPhotos(item = {}, images = []) {
   const cleanImages = (images || []).filter(Boolean).slice(0, 2);
@@ -116,7 +118,6 @@ export async function saveMasterProductPhotos(item = {}, images = []) {
     label: idx === 0 ? "Front Pack" : "Back Details",
   }));
 
-  // Update local cache immediately
   const cache = readCache();
   cache[key] = formatted;
   writeCache(cache);
@@ -131,13 +132,13 @@ export async function saveMasterProductPhotos(item = {}, images = []) {
     });
     return true;
   } catch (err) {
-    console.warn("Could not sync photo to shared master catalog (check Firestore rules):", err);
+    console.warn("Could not sync photo to shared master catalog:", err);
     return false;
   }
 }
 
 /**
- * Returns immediately available real photos for a product (sync).
+ * Returns immediately available verified real photos for a product (sync).
  */
 export function getImmediateRealPhotos(item = {}) {
   const customImages = Array.isArray(item.images)
@@ -174,12 +175,11 @@ export function getImmediateRealPhotos(item = {}) {
 
 function extractOffPhotos(product) {
   if (!product) return [];
-  const front = product.image_front_url || product.image_url || product.image_small_url;
+  const front = product.image_front_url || product.image_url;
   const back =
     product.image_nutrition_url ||
     product.image_ingredients_url ||
-    product.image_packaging_url ||
-    product.image_front_small_url;
+    product.image_packaging_url;
 
   const list = [];
   if (front) list.push({ src: front, label: "Front Pack" });
@@ -188,10 +188,10 @@ function extractOffPhotos(product) {
 }
 
 /**
- * Async lookup order:
- * 1. Immediate (custom / bundled / cached)
- * 2. Shared SaaS Master Photo Catalog (Firestore masterProductPhotos/{key})
- * 3. Free ₹0 Open Food / Beauty / Products Facts smart search
+ * Strict exact-match async photo lookup:
+ * 1. Immediate (store upload / curated bundle / local cache)
+ * 2. Shared SaaS Master Photo Catalog (Firestore masterProductPhotos/{exactKey})
+ * 3. Open Food / Beauty / Products Facts — EXACT BARCODE (EAN/GTIN) ONLY
  */
 export async function fetchRealProductPhotos(item = {}) {
   const immediate = getImmediateRealPhotos(item);
@@ -199,13 +199,17 @@ export async function fetchRealProductPhotos(item = {}) {
 
   const cache = readCache();
   const key = getCacheKey(item);
-  if (Object.prototype.hasOwnProperty.call(cache, key) && Array.isArray(cache[key]) && cache[key].length > 0) {
+  if (
+    Object.prototype.hasOwnProperty.call(cache, key) &&
+    Array.isArray(cache[key]) &&
+    cache[key].length > 0
+  ) {
     return cache[key];
   }
 
   let photos = [];
 
-  // 2. Check Shared SaaS Master Photo Catalog in Firestore
+  // 2. Shared SaaS Master Photo Catalog (exact barcode or exact normalized product slug)
   const masterKey = getMasterPhotoKey(item);
   if (masterKey) {
     try {
@@ -223,7 +227,7 @@ export async function fetchRealProductPhotos(item = {}) {
         }
       }
     } catch {
-      // Rule not published yet or offline — fall through cleanly to Open Facts
+      // Offline or rule unavailable — continue cleanly
     }
   }
 
@@ -231,14 +235,16 @@ export async function fetchRealProductPhotos(item = {}) {
     return cache[key] || [];
   }
 
-  // 3. Open Food / Beauty / Products Facts lookup
+  // 3. Exact barcode lookup ONLY (prevents wrong-variant mismatches from loose name search)
   const barcode = String(item.barcode || "").replace(/[^0-9]/g, "");
-  try {
-    if (barcode.length >= 8) {
+  if (barcode.length >= 8) {
+    try {
+      const fields =
+        "image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url";
       const endpoints = [
-        `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
-        `https://world.openbeautyfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
-        `https://world.openproductsfacts.org/api/v2/product/${barcode}.json?fields=image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url`,
+        `https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=${fields}`,
+        `https://world.openbeautyfacts.org/api/v2/product/${barcode}.json?fields=${fields}`,
+        `https://world.openproductsfacts.org/api/v2/product/${barcode}.json?fields=${fields}`,
       ];
       for (const url of endpoints) {
         const res = await fetch(url);
@@ -249,60 +255,9 @@ export async function fetchRealProductPhotos(item = {}) {
           if (photos.length > 0) break;
         }
       }
+    } catch {
+      // Ignore network errors silently
     }
-
-    if (photos.length === 0 && item.name) {
-      const baseQuery = String(item.name)
-        .replace(/\([^)]*\)/g, " ")
-        .replace(/₹\s*\d+/g, " ")
-        .replace(/\b(pure|hygienic|original|shudh|100%|nagpur|spiced|bathing|powder|whole|wheat)\b/gi, " ")
-        .replace(/[&/,+-]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-
-      const words = baseQuery.split(" ").filter(Boolean);
-      const queries = Array.from(
-        new Set(
-          [baseQuery, words.slice(0, 3).join(" "), words.slice(0, 2).join(" ")].filter(
-            (q) => q.length >= 3
-          )
-        )
-      );
-
-      const categoryLower = String(item.category || "").toLowerCase();
-      const hosts =
-        categoryLower.includes("personal") || categoryLower.includes("care") || categoryLower.includes("soap")
-          ? ["world.openbeautyfacts.org", "in.openfoodfacts.org", "world.openproductsfacts.org"]
-          : categoryLower.includes("home") || categoryLower.includes("clean")
-            ? ["world.openproductsfacts.org", "in.openfoodfacts.org", "world.openbeautyfacts.org"]
-            : ["in.openfoodfacts.org", "world.openfoodfacts.org", "world.openbeautyfacts.org"];
-
-      const searchFields =
-        "product_name,image_front_url,image_url,image_nutrition_url,image_ingredients_url,image_packaging_url";
-
-      for (const query of queries) {
-        for (const host of hosts) {
-          const url = `https://${host}/cgi/search.pl?search_terms=${encodeURIComponent(
-            query
-          )}&search_simple=1&action=process&json=1&page_size=4&fields=${searchFields}`;
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const data = await res.json();
-          const products = Array.isArray(data?.products) ? data.products : [];
-          for (const p of products) {
-            const candidate = extractOffPhotos(p);
-            if (candidate.length > 0) {
-              photos = candidate;
-              break;
-            }
-          }
-          if (photos.length > 0) break;
-        }
-        if (photos.length > 0) break;
-      }
-    }
-  } catch {
-    // Ignore network errors silently
   }
 
   cache[key] = photos;
