@@ -264,11 +264,38 @@ export function subscribeIncomingOrders(uid, onUpdate, onError) {
 }
 
 // Update delivery / payment status of an incoming storefront order (Owner only)
+// Also mirrors non-PII status fields to orderStatus/{orderId} so customer phones see live updates.
 export async function updateIncomingOrder(uid, orderId, patch) {
   if (!uid || !orderId) return false;
+  const nowIso = new Date().toISOString();
   await updateDoc(doc(db, "publicStores", uid, "incomingOrders", orderId), {
     ...patch,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
+  });
+
+  // Mirror ONLY non-PII status fields for the customer's "My Orders" view
+  const statusMirror = { updatedAt: nowIso };
+  [
+    "status",
+    "paymentStatus",
+    "deliveredAt",
+    "cancelledAt",
+    "cancelReason",
+    "cancelledBy",
+    "cancelNote",
+  ].forEach((k) => {
+    if (patch[k] !== undefined) statusMirror[k] = patch[k];
+  });
+  await setDoc(doc(db, "publicStores", uid, "orderStatus", orderId), statusMirror, {
+    merge: true,
   });
   return true;
+}
+
+// Fetch live non-PII status for a customer's own order ID (works across phones)
+export async function fetchOrderStatus(storeId, orderId) {
+  if (!storeId || !orderId) return null;
+  const snap = await getDoc(doc(db, "publicStores", storeId, "orderStatus", orderId));
+  if (!snap.exists()) return null;
+  return snap.data();
 }

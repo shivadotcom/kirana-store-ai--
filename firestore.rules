@@ -37,6 +37,14 @@ service cloud.firestore {
           && request.resource.data.grandTotal is number;
         allow read, update, delete: if isOwner(uid);
       }
+
+      // Non-PII public order status mirror (ONLY status, deliveredAt, paymentStatus, cancelReason).
+      // Customers can get their own order status by exact Order ID; no listing/scraping allowed.
+      match /orderStatus/{orderId} {
+        allow get: if true;
+        allow list: if false;
+        allow create, update, delete: if isOwner(uid);
+      }
     }
 
     // Shared SaaS Master Product Photo Catalog (upload once, benefit every future store).

@@ -51,7 +51,9 @@ export default function CustomerProfileModal({
     .map((w) => w[0]?.toUpperCase())
     .join("");
 
-  const totalSpent = orders.reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+  const totalSpent = orders
+    .filter((o) => o.status !== "cancelled")
+    .reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -252,15 +254,34 @@ export default function CustomerProfileModal({
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 flex items-center flex-wrap gap-1.5">
                             <span>Order #{order.orderId || order.id.slice(-5).toUpperCase()}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                order.status === "delivered"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : order.status === "cancelled"
+                                    ? "bg-rose-100 text-rose-800"
+                                    : order.status === "out_for_delivery"
+                                      ? "bg-purple-100 text-purple-800"
+                                      : order.status === "packing"
+                                        ? "bg-amber-100 text-amber-800"
+                                        : "bg-blue-100 text-blue-800"
+                              }`}
+                            >
                               {order.status === "delivered"
-                                ? "Delivered"
-                                : order.status === "out_for_delivery"
-                                  ? "Out for Delivery"
-                                  : order.status === "packing"
-                                    ? "Packing"
-                                    : "Sent on WhatsApp"}
+                                ? "Delivered ✓"
+                                : order.status === "cancelled"
+                                  ? "Cancelled"
+                                  : order.status === "out_for_delivery"
+                                    ? "Out for Delivery"
+                                    : order.status === "packing"
+                                      ? "Packing"
+                                      : "Sent on WhatsApp"}
                             </span>
+                            {order.paymentStatus === "collected" && order.status !== "cancelled" && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">
+                                Paid ✓
+                              </span>
+                            )}
                           </div>
                           {dateLabel && (
                             <div className="text-[10px] text-slate-500 flex items-center flex-wrap gap-1 mt-0.5">
@@ -287,6 +308,18 @@ export default function CustomerProfileModal({
                           </div>
                         </div>
                       </div>
+
+                      {order.status === "cancelled" && (order.cancelReason || order.cancelNote) && (
+                        <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px]">
+                          <span className="font-bold">
+                            Cancelled ({order.cancelledBy === "customer" ? "Customer" : "Store"}):
+                          </span>{" "}
+                          <span>{order.cancelReason}</span>
+                          {order.cancelNote && (
+                            <div className="text-rose-700 mt-0.5">{order.cancelNote}</div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="text-[11px] text-slate-700 space-y-0.5 border-t border-slate-200/70 pt-2">
                         {(order.items || []).map((item, idx) => (

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Navigation,
   XCircle,
+  X,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 import {
@@ -19,6 +20,23 @@ import {
   formatDistance,
   buildGoogleMapsDirectionsUrl,
 } from "../utils/deliveryHelper";
+
+const CANCEL_REASONS = {
+  shop: [
+    "Item out of stock",
+    "Shop closed / closing soon",
+    "Delivery boy unavailable",
+    "Outside delivery radius",
+    "Price / billing issue",
+  ],
+  customer: [
+    "Customer requested cancellation",
+    "Customer not answering phone",
+    "Wrong / incomplete address",
+    "Duplicate / fake order",
+    "Customer refused delivery",
+  ],
+};
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -54,6 +72,10 @@ export default function DeliveriesView({
 }) {
   const [filter, setFilter] = useState("all");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
+  const [cancelSide, setCancelSide] = useState("shop"); // 'shop' | 'customer'
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelNote, setCancelNote] = useState("");
 
   // Tick every 30s so active SLA countdowns stay accurate
   useEffect(() => {
@@ -117,11 +139,32 @@ export default function DeliveriesView({
   }, [enrichedOrders, filter]);
 
   const handleStatusChange = (order, nextStatus) => {
+    if (nextStatus === "cancelled") {
+      setCancelTargetOrder(order);
+      setCancelSide("shop");
+      setCancelReason(CANCEL_REASONS.shop[0]);
+      setCancelNote("");
+      return;
+    }
     const patch = { status: nextStatus };
     if (nextStatus === "delivered") {
       patch.deliveredAt = new Date().toISOString();
     }
     onUpdateOrder(order.orderId || order.id, patch);
+  };
+
+  const handleConfirmCancel = (e) => {
+    e.preventDefault();
+    if (!cancelTargetOrder || !cancelReason) return;
+    onUpdateOrder(cancelTargetOrder.orderId || cancelTargetOrder.id, {
+      status: "cancelled",
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: cancelSide,
+      cancelReason,
+      cancelNote: cancelNote.trim(),
+    });
+    setCancelTargetOrder(null);
+    setCancelNote("");
   };
 
   const handleTogglePayment = (order) => {
@@ -398,6 +441,22 @@ export default function DeliveriesView({
                   </div>
                 </div>
 
+                {/* Cancellation Reason Banner */}
+                {order.status === "cancelled" && (order.cancelReason || order.cancelNote) && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-start gap-2">
+                    <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-bold">
+                        Cancelled ({order.cancelledBy === "customer" ? "Customer Side" : "Shop Side"}):
+                      </span>{" "}
+                      <span>{order.cancelReason}</span>
+                      {order.cancelNote && (
+                        <div className="text-rose-700 mt-0.5">Note: {order.cancelNote}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Action Bar */}
                 {order.status !== "cancelled" && (
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
@@ -456,6 +515,119 @@ export default function DeliveriesView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Cancel Order Reason Modal */}
+      {cancelTargetOrder && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
+          <form
+            onSubmit={handleConfirmCancel}
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col"
+          >
+            <div className="p-4 sm:p-5 bg-rose-600 text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold truncate">
+                  Cancel Order #{cancelTargetOrder.orderId || cancelTargetOrder.id}
+                </h3>
+                <p className="text-[11px] text-rose-100">
+                  Select a reason — shown to both shop and customer records.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelTargetOrder(null)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Close cancel modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto text-xs">
+              {/* Toggle Shop Side / Customer Side */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+                {[
+                  { id: "shop", label: "Shop Side" },
+                  { id: "customer", label: "Customer Side" },
+                ].map((side) => (
+                  <button
+                    key={side.id}
+                    type="button"
+                    onClick={() => {
+                      setCancelSide(side.id);
+                      setCancelReason(CANCEL_REASONS[side.id][0]);
+                    }}
+                    className={`py-2 rounded-lg font-bold transition-all cursor-pointer ${
+                      cancelSide === side.id
+                        ? "bg-white text-rose-700 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {side.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Reason Pills */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">Select Reason *</label>
+                <div className="space-y-1.5">
+                  {CANCEL_REASONS[cancelSide].map((reason) => {
+                    const active = cancelReason === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setCancelReason(reason)}
+                        className={`w-full text-left px-3 py-2.5 rounded-xl border font-semibold transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                          active
+                            ? "border-rose-500 bg-rose-50 text-rose-900"
+                            : "border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span>{reason}</span>
+                        <span
+                          className={`w-4 h-4 rounded-full border-2 shrink-0 ${
+                            active ? "border-rose-600 bg-rose-600" : "border-slate-300"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Extra Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={cancelNote}
+                  onChange={(e) => setCancelNote(e.target.value)}
+                  placeholder="e.g., Amul milk will restock tomorrow morning"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCancelTargetOrder(null)}
+                  className="flex-1 min-h-[42px] rounded-xl border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+                >
+                  Keep Order
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[42px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs cursor-pointer"
+                >
+                  Confirm Cancel
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

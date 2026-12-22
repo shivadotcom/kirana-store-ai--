@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { customerAuth } from "../firebase";
-import { loadPublicStorefront, submitIncomingOrder } from "../utils/firestoreSync";
+import { loadPublicStorefront, submitIncomingOrder, fetchOrderStatus } from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
 import {
   generateOrderId,
@@ -32,6 +32,7 @@ import {
   formatDistance,
   buildGoogleMapsPinUrl,
   saveLocalDelivery,
+  readLocalDeliveries,
 } from "../utils/deliveryHelper";
 import ProductPhotoSlider from "./ProductPhotoSlider";
 import CustomerAuthModal from "./CustomerAuthModal";
@@ -164,6 +165,81 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       }
     };
   }, []);
+
+  // Sync live order statuses (Delivered / Cancelled + Reason / Payment Collected)
+  // into customer's "My Orders" history from both local store cache and Firestore orderStatus mirror.
+  useEffect(() => {
+    if (!storeId || customerOrders.length === 0) return;
+    let active = true;
+
+    async function syncStatuses() {
+      const localShopOrders = readLocalDeliveries(storeId);
+      const localById = new Map();
+      localShopOrders.forEach((o) => {
+        if (o?.orderId || o?.id) localById.set(o.orderId || o.id, o);
+      });
+
+      const merged = await Promise.all(
+        customerOrders.map(async (custOrder) => {
+          const oid = custOrder.orderId || custOrder.id;
+          let latest = { ...custOrder };
+
+          const localMatch = localById.get(oid);
+          if (localMatch) {
+            latest = {
+              ...latest,
+              status: localMatch.status || latest.status,
+              paymentStatus: localMatch.paymentStatus || latest.paymentStatus,
+              deliveredAt: localMatch.deliveredAt ?? latest.deliveredAt,
+              cancelledAt: localMatch.cancelledAt ?? latest.cancelledAt,
+              cancelReason: localMatch.cancelReason ?? latest.cancelReason,
+              cancelledBy: localMatch.cancelledBy ?? latest.cancelledBy,
+              cancelNote: localMatch.cancelNote ?? latest.cancelNote,
+            };
+          }
+
+          // Cross-device check via non-PII public orderStatus/{orderId} mirror
+          if (oid && String(oid).startsWith("KS-")) {
+            try {
+              const cloudStatus = await fetchOrderStatus(storeId, oid);
+              if (cloudStatus) {
+                latest = {
+                  ...latest,
+                  status: cloudStatus.status || latest.status,
+                  paymentStatus: cloudStatus.paymentStatus || latest.paymentStatus,
+                  deliveredAt: cloudStatus.deliveredAt ?? latest.deliveredAt,
+                  cancelledAt: cloudStatus.cancelledAt ?? latest.cancelledAt,
+                  cancelReason: cloudStatus.cancelReason ?? latest.cancelReason,
+                  cancelledBy: cloudStatus.cancelledBy ?? latest.cancelledBy,
+                  cancelNote: cloudStatus.cancelNote ?? latest.cancelNote,
+                };
+              }
+            } catch {
+              // Offline or rule not yet published
+            }
+          }
+          return latest;
+        })
+      );
+
+      if (!active) return;
+      const changed = JSON.stringify(merged) !== JSON.stringify(customerOrders);
+      if (changed) {
+        setCustomerOrders(merged);
+        try {
+          const raw = localStorage.getItem(CUSTOMER_ORDERS_KEY);
+          const all = raw ? JSON.parse(raw) : {};
+          all[storeId] = merged;
+          localStorage.setItem(CUSTOMER_ORDERS_KEY, JSON.stringify(all));
+        } catch {}
+      }
+    }
+
+    syncStatuses();
+    return () => {
+      active = false;
+    };
+  }, [profileOpen, storeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCustomerAuthenticated = (profile) => {
     setCustomerProfile(profile);
