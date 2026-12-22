@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Store,
   Search,
+  Mic,
+  MicOff,
   ShoppingCart,
   Plus,
   Minus,
@@ -13,9 +15,42 @@ import {
   X,
   AlertCircle,
   Clock,
+  User,
+  LogOut,
+  ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
+  ShoppingBag,
 } from "lucide-react";
+import { signOut } from "firebase/auth";
+import { customerAuth } from "../firebase";
 import { loadPublicStorefront } from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
+import { getProductTwoPhotos } from "../utils/productImages";
+import CustomerAuthModal from "./CustomerAuthModal";
+
+const CUSTOMER_STORAGE_KEY = "kiranastock_customer_profile_v1";
+const SMALL_ORDER_DELIVERY_FEE = 30;
+const SMALL_ORDER_HANDLING_FEE = 5;
+
+function loadSavedCustomer() {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCustomerProfile(profile) {
+  try {
+    if (profile) {
+      localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(profile));
+    } else {
+      localStorage.removeItem(CUSTOMER_STORAGE_KEY);
+    }
+  } catch {}
+}
 
 export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [store, setStore] = useState(null);
@@ -26,12 +61,29 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [cart, setCart] = useState({}); // { itemId: qty }
 
+  // Voice search state
+  const [isListening, setIsListening] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState("");
+  const recognitionRef = useRef(null);
+
+  // Product photo lightbox state: { item, photos, index }
+  const [photoPreview, setPhotoPreview] = useState(null);
+
+  // Customer auth state
+  const [customerProfile, setCustomerProfile] = useState(() => loadSavedCustomer());
+  const [authOpen, setAuthOpen] = useState(false);
+
   // Checkout sheet state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [customerName, setCustomerName] = useState("");
-  const [customerAddress, setCustomerAddress] = useState("");
+  const [customerName, setCustomerName] = useState(() => loadSavedCustomer()?.name || "");
+  const [customerPhone, setCustomerPhone] = useState(() => loadSavedCustomer()?.phone || "");
+  const [customerAddress, setCustomerAddress] = useState(
+    () => loadSavedCustomer()?.address || ""
+  );
   const [paymentPref, setPaymentPref] = useState("UPI on Delivery");
   const [copiedOrder, setCopiedOrder] = useState(false);
+
+  const itemsGridRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +114,99 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     };
   }, [storeId]);
 
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+      }
+    };
+  }, []);
+
+  const handleCustomerAuthenticated = (profile) => {
+    setCustomerProfile(profile);
+    saveCustomerProfile(profile);
+    if (profile.name) setCustomerName(profile.name);
+    if (profile.phone) setCustomerPhone(profile.phone);
+    if (profile.address) setCustomerAddress(profile.address);
+  };
+
+  const handleCustomerLogout = async () => {
+    try {
+      await signOut(customerAuth);
+    } catch {}
+    setCustomerProfile(null);
+    saveCustomerProfile(null);
+  };
+
+  // Persist address/phone tweaks for returning customers
+  useEffect(() => {
+    if (!customerProfile) return;
+    const next = {
+      ...customerProfile,
+      name: customerName || customerProfile.name,
+      phone: customerPhone || customerProfile.phone,
+      address: customerAddress || customerProfile.address,
+    };
+    saveCustomerProfile(next);
+  }, [customerName, customerPhone, customerAddress]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleVoiceSearch = () => {
+    setVoiceMessage("");
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setVoiceMessage("Voice search is not supported in this browser. Try Chrome on Android.");
+      return;
+    }
+
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = "en-IN";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setVoiceMessage("Listening… speak product name (e.g. Amul milk, atta, sugar)");
+      };
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || "";
+        if (transcript) {
+          setSearch(transcript.replace(/[.,!?]+$/g, "").trim());
+          setSelectedCategory("All");
+          setVoiceMessage(`Searched for "${transcript.trim()}"`);
+        }
+      };
+      recognition.onerror = (event) => {
+        if (event.error === "not-allowed") {
+          setVoiceMessage("Microphone permission denied. Allow mic access to use voice search.");
+        } else {
+          setVoiceMessage("Could not hear clearly. Tap mic and try again.");
+        }
+        setIsListening(false);
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setVoiceMessage("Could not start voice search. Please type instead.");
+    }
+  };
+
   const items = store?.items || [];
   const categories = useMemo(() => {
     const set = new Set(items.map((i) => i.category || "General"));
@@ -74,7 +219,11 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       if (selectedCategory !== "All" && (item.category || "General") !== selectedCategory) {
         return false;
       }
-      if (q && !item.name.toLowerCase().includes(q) && !(item.category || "").toLowerCase().includes(q)) {
+      if (
+        q &&
+        !item.name.toLowerCase().includes(q) &&
+        !(item.category || "").toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -87,13 +236,21 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       .map((i) => ({ ...i, qty: cart[i.id] }));
   }, [items, cart]);
 
-  const cartTotal = cartItems.reduce((sum, i) => sum + i.sellingPrice * i.qty, 0);
+  const cartSubtotal = cartItems.reduce((sum, i) => sum + i.sellingPrice * i.qty, 0);
   const cartCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
 
   const freeDeliveryEnabled = store?.freeDeliveryEnabled ?? true;
   const freeRadius = Number(store?.freeDeliveryRadiusMeters ?? 500);
   const freeMin = Number(store?.freeDeliveryMinAmount ?? 200);
-  const unlockedFreeDelivery = freeDeliveryEnabled && cartTotal >= freeMin;
+  const unlockedFreeDelivery = freeDeliveryEnabled && cartSubtotal >= freeMin;
+
+  const needsSmallOrderFee = cartCount > 0 && cartSubtotal < freeMin;
+  const deliveryFee = needsSmallOrderFee ? SMALL_ORDER_DELIVERY_FEE : 0;
+  const handlingFee = needsSmallOrderFee ? SMALL_ORDER_HANDLING_FEE : 0;
+  const totalExtraFee = deliveryFee + handlingFee;
+  const grandTotal = cartSubtotal + totalExtraFee;
+  const amountToUnlockFree = Math.max(0, freeMin - cartSubtotal);
+  const progressPct = freeMin > 0 ? Math.min(100, Math.round((cartSubtotal / freeMin) * 100)) : 100;
 
   const updateCart = (itemId, delta) => {
     setCart((prev) => {
@@ -107,23 +264,48 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     });
   };
 
+  const handleShopMore = () => {
+    setCheckoutOpen(false);
+    if (itemsGridRef.current) {
+      itemsGridRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const buildOrderMessage = () => {
+    const verificationLine = customerProfile
+      ? customerProfile.verified
+        ? `✅ *Verified Customer* (${customerProfile.provider})`
+        : `📱 *Returning Customer* (${customerProfile.provider})`
+      : `👤 *Guest Order*`;
+
     const lines = [
       `🛒 *New ${freeRadius}m Kirana Order*`,
       `To: *${store?.storeName || "Kirana Store"}*`,
+      verificationLine,
       ``,
       `*Items:*`,
       ...cartItems.map(
         (item, idx) =>
-          `${idx + 1}. ${item.name} × ${item.qty} ${item.unit} = ${formatINR(item.sellingPrice * item.qty)}`
+          `${idx + 1}. ${item.name} × ${item.qty} ${item.unit} = ${formatINR(
+            item.sellingPrice * item.qty
+          )}`
       ),
       ``,
-      `*Total Bill: ${formatINR(cartTotal)}*`,
+      `Items Subtotal: ${formatINR(cartSubtotal)}`,
+      deliveryFee > 0
+        ? `Delivery Charge (< ₹${freeMin}): ${formatINR(deliveryFee)}`
+        : `Delivery Charge: FREE (₹0)`,
+      handlingFee > 0
+        ? `Handling Fee (< ₹${freeMin}): ${formatINR(handlingFee)}`
+        : `Handling Fee: ₹0`,
+      `*Grand Total: ${formatINR(grandTotal)}*`,
+      ``,
       unlockedFreeDelivery
-        ? `🚲 *Delivery:* FREE ${freeRadius}m Delivery (₹0 fee)`
-        : `🏪 *Order Type:* Store Pickup / Local Delivery`,
+        ? `🚚 *Delivery:* FREE ${freeRadius}m Delivery (₹0 extra charge)`
+        : `🚚 *Delivery:* Local Delivery (below ₹${freeMin} fee applied)`,
       `💳 *Payment:* ${paymentPref}`,
       customerName ? `👤 *Customer:* ${customerName}` : "",
+      customerPhone ? `📞 *Phone:* ${customerPhone}` : "",
       customerAddress ? `📍 *Address (within ${freeRadius}m):* ${customerAddress}` : "",
     ].filter(Boolean);
 
@@ -180,13 +362,14 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-28 overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-36 overflow-x-hidden">
       {/* Sticky Mobile Storefront Header */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-2xs">
-        <div className="max-w-3xl mx-auto px-4 py-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0">
+        <div className="max-w-3xl mx-auto px-3.5 sm:px-4 py-3 space-y-2.5">
+          {/* Top Row: Store info + Login button + 15 Min badge */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0">
                 <Store className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -202,44 +385,107 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
               </div>
             </div>
 
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0 flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              <span>15 Min</span>
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {customerProfile ? (
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold max-w-[116px] cursor-pointer"
+                  title={`Signed in via ${customerProfile.provider}`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">
+                    {customerProfile.name?.split(" ")[0] || "Account"}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  <span>Login</span>
+                </button>
+              )}
+              <span className="hidden xs:inline-flex px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 items-center gap-1">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>15 Min</span>
+              </span>
+            </div>
           </div>
 
           {/* Free 500m Delivery Banner */}
           {freeDeliveryEnabled && (
-            <div className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 font-bold">
+            <div className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+              <div className="flex items-center gap-2 font-bold min-w-0 leading-snug">
                 <Truck className="w-4 h-4 shrink-0" />
                 <span>
-                  FREE {freeRadius}m Delivery on ₹{freeMin}+ orders (₹0 extra charge!)
+                  FREE {freeRadius}m Delivery on ₹{freeMin}+{" "}
+                  <span className="font-medium text-emerald-100">
+                    (below ₹{freeMin}: ₹30 delivery + ₹5 handling)
+                  </span>
                 </span>
               </div>
             </div>
           )}
 
-          {/* Search */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search milk, atta, biscuits, oil..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-            />
+          {/* Search Bar with Voice Search Mic */}
+          <div className="space-y-1">
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search milk, atta, biscuits, oil..."
+                className="w-full min-w-0 pl-9 pr-20 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleVoiceSearch}
+                  aria-label="Voice search"
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                    isListening
+                      ? "bg-rose-600 text-white ring-2 ring-rose-300 animate-pulse"
+                      : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                  }`}
+                >
+                  {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            {voiceMessage && (
+              <div
+                className={`text-[11px] font-medium px-1 flex items-center gap-1 ${
+                  isListening ? "text-rose-600" : "text-emerald-700"
+                }`}
+              >
+                <Mic className="w-3 h-3 shrink-0" />
+                <span>{voiceMessage}</span>
+              </div>
+            )}
           </div>
 
           {/* Category Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                   selectedCategory === cat
                     ? "bg-slate-900 text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -253,73 +499,115 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       </header>
 
       {/* Product Grid */}
-      <main className="max-w-3xl mx-auto px-4 pt-4">
+      <main ref={itemsGridRef} className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 scroll-mt-48">
         {filteredItems.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-            No matching items available right now.
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
+            <div className="text-xs text-slate-500">No matching items found.</div>
+            {(search || selectedCategory !== "All") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setSelectedCategory("All");
+                  setVoiceMessage("");
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold cursor-pointer"
+              >
+                Show All Items
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {filteredItems.map((item) => {
               const qty = cart[item.id] || 0;
+              const photos = getProductTwoPhotos(item);
               return (
                 <div
                   key={item.id}
-                  className="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-2xs flex items-center justify-between gap-3"
+                  className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs flex flex-col gap-2.5 min-w-0"
                 >
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      {item.category}
-                    </div>
-                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug mt-0.5">
-                      {item.name}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-1.5">
-                      <span className="text-sm font-black text-slate-900">
-                        {formatINR(item.sellingPrice)}
-                      </span>
-                      <span className="text-[11px] text-slate-400">/ {item.unit}</span>
-                      {!item.inStock && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">
-                          Out of Stock
+                  {/* 2 Product Photos Strip */}
+                  <div className="grid grid-cols-2 gap-2">
+                    {photos.map((photo, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setPhotoPreview({ item, photos, index: idx })}
+                        className="group rounded-xl overflow-hidden border border-slate-200/80 bg-slate-50 flex flex-col cursor-pointer"
+                        aria-label={`View ${item.name} ${photo.label}`}
+                      >
+                        <div className="w-full aspect-square flex items-center justify-center overflow-hidden">
+                          <img
+                            src={photo.src}
+                            alt={`${item.name} - ${photo.label}`}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        </div>
+                        <span className="w-full text-[9px] font-bold bg-slate-100 text-slate-700 border-t border-slate-200/70 py-1 px-1 text-center truncate">
+                          {idx + 1}/2 • {photo.label}
                         </span>
-                      )}
-                    </div>
+                      </button>
+                    ))}
                   </div>
 
-                  {item.inStock && (
-                    <div className="shrink-0">
-                      {qty === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => updateCart(item.id, 1)}
-                          className="min-h-[40px] px-4 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-black cursor-pointer transition-colors"
-                        >
-                          + ADD
-                        </button>
-                      ) : (
-                        <div className="flex items-center rounded-xl bg-emerald-600 text-white overflow-hidden shadow-xs">
-                          <button
-                            type="button"
-                            onClick={() => updateCart(item.id, -1)}
-                            className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
-                            aria-label="Decrease quantity"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="w-7 text-center text-xs font-black">{qty}</span>
+                  {/* Product Info + Add/Stepper */}
+                  <div className="flex items-end justify-between gap-2.5 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                        {item.category}
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug mt-0.5 break-words">
+                        {item.name}
+                      </h3>
+                      <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                        <span className="text-sm sm:text-base font-black text-slate-900">
+                          {formatINR(item.sellingPrice)}
+                        </span>
+                        <span className="text-[11px] text-slate-400">/ {item.unit}</span>
+                        {!item.inStock && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">
+                            Out of Stock
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {item.inStock && (
+                      <div className="shrink-0">
+                        {qty === 0 ? (
                           <button
                             type="button"
                             onClick={() => updateCart(item.id, 1)}
-                            className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
-                            aria-label="Increase quantity"
+                            className="min-h-[40px] px-4 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 active:scale-[0.97] text-xs font-black cursor-pointer transition-all"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            + ADD
                           </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        ) : (
+                          <div className="flex items-center rounded-xl bg-emerald-600 text-white overflow-hidden shadow-xs">
+                            <button
+                              type="button"
+                              onClick={() => updateCart(item.id, -1)}
+                              className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
+                              aria-label="Decrease quantity"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="w-7 text-center text-xs font-black">{qty}</span>
+                            <button
+                              type="button"
+                              onClick={() => updateCart(item.id, 1)}
+                              className="w-9 h-10 flex items-center justify-center hover:bg-emerald-700 cursor-pointer"
+                              aria-label="Increase quantity"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -327,87 +615,235 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
         )}
       </main>
 
-      {/* Sticky Bottom Cart Bar */}
+      {/* Sticky Bottom Cart Bar with Free Delivery Progress & Shop More */}
       {cartCount > 0 && (
-        <div className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.1)] p-3 sm:p-4">
+        <div className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.12)] px-3.5 sm:px-4 py-3">
           <div className="max-w-3xl mx-auto space-y-2">
             {freeDeliveryEnabled && (
-              <div className="text-[11px] font-bold text-center">
-                {unlockedFreeDelivery ? (
-                  <span className="text-emerald-700">
-                    ✅ Free {freeRadius}m Delivery Unlocked (₹0 delivery charge!)
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                  {unlockedFreeDelivery ? (
+                    <span className="text-emerald-700">
+                      ✅ FREE Delivery &amp; ₹0 Handling Unlocked!
+                    </span>
+                  ) : (
+                    <span className="text-amber-700 truncate">
+                      Add {formatINR(amountToUnlockFree)} more to save ₹{SMALL_ORDER_DELIVERY_FEE + SMALL_ORDER_HANDLING_FEE} (₹30 delivery + ₹5 handling)
+                    </span>
+                  )}
+                  <span className="text-[10px] text-slate-500 shrink-0">
+                    {progressPct}%
                   </span>
-                ) : (
-                  <span className="text-amber-700">
-                    Add {formatINR(freeMin - cartTotal)} more for Free {freeRadius}m Delivery
-                  </span>
-                )}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      unlockedFreeDelivery ? "bg-emerald-600" : "bg-amber-500"
+                    }`}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setCheckoutOpen(true)}
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#047857] hover:bg-[#065f46] text-white font-bold text-sm flex items-center justify-between shadow-md cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <ShoppingCart className="w-4 h-4" />
-                <span>
-                  {cartCount} item{cartCount > 1 ? "s" : ""} • {formatINR(cartTotal)}
-                </span>
-              </div>
-              <span>Send Order →</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {!unlockedFreeDelivery && (
+                <button
+                  type="button"
+                  onClick={handleShopMore}
+                  className="min-h-[46px] px-3 rounded-2xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs shrink-0 flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Shop More</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setCheckoutOpen(true)}
+                className="flex-1 min-h-[46px] px-4 rounded-2xl bg-[#047857] hover:bg-[#065f46] active:scale-[0.99] text-white font-bold text-xs sm:text-sm flex items-center justify-between shadow-md cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShoppingCart className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    {cartCount} item{cartCount > 1 ? "s" : ""} • {formatINR(grandTotal)}
+                    {needsSmallOrderFee && (
+                      <span className="hidden sm:inline font-medium text-emerald-100">
+                        {" "}
+                        (incl. fees)
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <span className="shrink-0 ml-2">View Cart →</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Checkout Sheet */}
+      {/* Checkout / Cart Sheet */}
       {checkoutOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-4 sm:p-5 bg-emerald-700 text-white flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold">Send Order to {store.storeName}</h2>
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="p-4 sm:p-5 bg-emerald-700 text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold truncate">Your Cart • {store.storeName}</h2>
                 <p className="text-[11px] text-emerald-100">
                   {unlockedFreeDelivery
-                    ? `Free ${freeRadius}m Delivery (₹0 extra charge)`
-                    : "Pay directly on delivery or pickup"}
+                    ? `FREE ${freeRadius}m Delivery • ₹0 Extra Charge`
+                    : `Add ${formatINR(amountToUnlockFree)} more to waive ₹35 fees`}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setCheckoutOpen(false)}
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Close cart"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Your Name *</label>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="e.g., Rahul Sharma"
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+              {/* Itemized Cart with inline steppers + Shop More */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">
+                    Items in Cart ({cartCount})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleShopMore}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[11px] cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>+ Shop More</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                  {cartItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 flex items-center justify-between gap-2 bg-white"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-900 truncate">{item.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatINR(item.sellingPrice)} × {item.qty} ={" "}
+                          <span className="font-bold text-slate-800">
+                            {formatINR(item.sellingPrice * item.qty)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center rounded-lg bg-emerald-600 text-white shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCart(item.id, -1)}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
+                          aria-label="Remove one"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-5 text-center font-bold text-[11px]">{item.qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCart(item.id, 1)}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
+                          aria-label="Add one"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  House / Flat / Gali (within {freeRadius}m)
-                </label>
-                <input
-                  type="text"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  placeholder="e.g., House 14, Block B, Near Park"
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
+              {/* Customer Login Status / Prompt */}
+              {customerProfile ? (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-bold text-emerald-900 truncate">
+                        Signed in as {customerProfile.name}
+                      </div>
+                      <div className="text-[10px] text-emerald-700 truncate">
+                        {customerProfile.provider}
+                        {customerProfile.verified ? " • Verified" : " • Saved on device"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCustomerLogout}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-emerald-200 text-slate-600 text-[10px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Switch</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-amber-950">Faster Repeat Orders</div>
+                    <div className="text-[11px] text-amber-800">
+                      Sign in with Google or Email to save address.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    Login
+                  </button>
+                </div>
+              )}
+
+              {/* Delivery Details */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Your Name *</label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="e.g., Rahul Sharma"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Phone / WhatsApp *</label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="98XXXXXXXX"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    House / Flat / Landmark (within {freeRadius}m)
+                  </label>
+                  <input
+                    type="text"
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="e.g., House 14, Block B, Near Park"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
               </div>
 
+              {/* Payment Preference */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Payment Preference</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -428,11 +864,44 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between font-bold">
-                <span>Order Total ({cartCount} items)</span>
-                <span className="text-base text-emerald-700">{formatINR(cartTotal)}</span>
+              {/* Transparent Bill Breakdown */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Items Total ({cartCount} items)</span>
+                  <span className="font-semibold text-slate-900">{formatINR(cartSubtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Delivery Charge</span>
+                  {deliveryFee > 0 ? (
+                    <span className="font-semibold text-amber-700">{formatINR(deliveryFee)}</span>
+                  ) : (
+                    <span className="font-bold text-emerald-700">FREE</span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Handling Fee</span>
+                  {handlingFee > 0 ? (
+                    <span className="font-semibold text-amber-700">{formatINR(handlingFee)}</span>
+                  ) : (
+                    <span className="font-bold text-emerald-700">₹0</span>
+                  )}
+                </div>
+                <div className="pt-1.5 mt-1 border-t border-slate-200 flex items-center justify-between font-black">
+                  <span className="text-slate-900">To Pay</span>
+                  <span className="text-base text-emerald-700">{formatINR(grandTotal)}</span>
+                </div>
+                {needsSmallOrderFee && (
+                  <button
+                    type="button"
+                    onClick={handleShopMore}
+                    className="w-full mt-1.5 py-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer"
+                  >
+                    + Add {formatINR(amountToUnlockFree)} more to save ₹35 in fees
+                  </button>
+                )}
               </div>
 
+              {/* Actions */}
               <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <button
                   type="button"
@@ -465,6 +934,102 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
           </div>
         </div>
       )}
+
+      {/* 2-Photo Lightbox Preview */}
+      {photoPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPhotoPreview(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 truncate">
+                  {photoPreview.item.name}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Photo {photoPreview.index + 1} of {photoPreview.photos.length} •{" "}
+                  {photoPreview.photos[photoPreview.index].label}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoPreview(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                aria-label="Close photo preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="relative bg-slate-50 aspect-square flex items-center justify-center">
+              <img
+                src={photoPreview.photos[photoPreview.index].src}
+                alt={photoPreview.item.name}
+                className="w-full h-full object-contain"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setPhotoPreview((prev) => ({
+                    ...prev,
+                    index: (prev.index + prev.photos.length - 1) % prev.photos.length,
+                  }))
+                }
+                className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 shadow-md flex items-center justify-center cursor-pointer"
+                aria-label="Previous photo"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPhotoPreview((prev) => ({
+                    ...prev,
+                    index: (prev.index + 1) % prev.photos.length,
+                  }))
+                }
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 shadow-md flex items-center justify-center cursor-pointer"
+                aria-label="Next photo"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 flex items-center justify-between gap-2 bg-white">
+              <div className="font-black text-base text-slate-900">
+                {formatINR(photoPreview.item.sellingPrice)}
+                <span className="text-[11px] font-medium text-slate-400">
+                  {" "}
+                  / {photoPreview.item.unit}
+                </span>
+              </div>
+              {photoPreview.item.inStock && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCart(photoPreview.item.id, 1);
+                    setPhotoPreview(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  + Add to Cart
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Login Modal (Phone OTP / WhatsApp / Email / Google) */}
+      <CustomerAuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        initialProfile={customerProfile}
+        onAuthenticated={handleCustomerAuthenticated}
+        storeName={store.storeName}
+      />
     </div>
   );
 }

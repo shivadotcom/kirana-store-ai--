@@ -22,6 +22,12 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
+// Secondary Firebase app/auth instance for customer storefront login
+// so logging in as a customer never signs out a shop owner previewing their own store.
+const customerApp = initializeApp(firebaseConfig, "customer-storefront");
+export const customerAuth = getAuth(customerApp);
+export const customerGoogleProvider = new GoogleAuthProvider();
+
 let dbInstance;
 try {
   dbInstance = initializeFirestore(app, {

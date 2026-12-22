@@ -205,6 +205,8 @@ export async function syncPublicStorefront(uid, profile, products = []) {
     unit: p.unit || "Unit",
     sellingPrice: Number(p.sellingPrice) || 0,
     inStock: (Number(p.currentStock) || 0) > 0,
+    barcode: p.barcode || "",
+    images: Array.isArray(p.images) ? p.images.slice(0, 2) : p.imageUrl ? [p.imageUrl] : [],
   }));
 
   await setDoc(doc(db, "publicStores", uid), {
