@@ -52,6 +52,45 @@ export function buildGoogleMapsDirectionsUrl(lat, lng) {
   return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
 }
 
+export function buildGoogleMapsEmbedUrl(lat, lng, zoom = 16) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return "";
+  return `https://maps.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}&z=${zoom}&output=embed`;
+}
+
+// Parse lat,lng from a pasted Google Maps link (e.g. ?q=21.17,72.83 or @21.17,72.83)
+export function parseCoordsFromMapLink(input = "") {
+  const s = String(input || "").trim();
+  const match =
+    s.match(/[?&](?:q|ll|query)=(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)/i) ||
+    s.match(/@(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)/) ||
+    s.match(/^(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)$/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+}
+
+export function formatFullAddress({
+  addressTag = "",
+  flatNo = "",
+  area = "",
+  landmark = "",
+  pincode = "",
+  deliveryNote = "",
+  fallback = "",
+} = {}) {
+  const main = [flatNo, area].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+  if (!main && !landmark && !pincode) return String(fallback || "").trim();
+  const parts = [];
+  if (main) parts.push(addressTag ? `[${addressTag}] ${main}` : main);
+  if (landmark && String(landmark).trim()) parts.push(`Near ${String(landmark).trim()}`);
+  if (pincode && String(pincode).trim()) parts.push(String(pincode).trim());
+  if (deliveryNote && String(deliveryNote).trim()) parts.push(`Note: ${String(deliveryNote).trim()}`);
+  return parts.join(" • ");
+}
+
 export function getOrderSlaInfo(order, nowMs = Date.now()) {
   const orderedMs = order?.orderedAt ? new Date(order.orderedAt).getTime() : nowMs;
   const committedMinutes = Number(order?.committedMinutes) || 15;

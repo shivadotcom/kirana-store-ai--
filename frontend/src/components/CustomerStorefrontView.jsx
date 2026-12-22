@@ -112,8 +112,8 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [customerOrders, setCustomerOrders] = useState(() => loadSavedOrders(storeId));
 
   // Customer GPS location pin for distance verification
-  const [customerLat, setCustomerLat] = useState(null);
-  const [customerLng, setCustomerLng] = useState(null);
+  const [customerLat, setCustomerLat] = useState(() => loadSavedCustomer()?.lat ?? null);
+  const [customerLng, setCustomerLng] = useState(() => loadSavedCustomer()?.lng ?? null);
   const [locatingCustomer, setLocatingCustomer] = useState(false);
   const [locationNote, setLocationNote] = useState("");
   const [lastPlacedOrderId, setLastPlacedOrderId] = useState("");
@@ -273,6 +273,8 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     if (profile.name) setCustomerName(profile.name);
     if (profile.phone) setCustomerPhone(profile.phone);
     if (profile.address) setCustomerAddress(profile.address);
+    if (profile.lat !== undefined && profile.lat !== null) setCustomerLat(profile.lat);
+    if (profile.lng !== undefined && profile.lng !== null) setCustomerLng(profile.lng);
   };
 
   const handleCustomerLogout = async () => {
@@ -442,6 +444,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const progressPct = freeMin > 0 ? Math.min(100, Math.round((cartSubtotal / freeMin) * 100)) : 100;
 
   const updateCart = (itemId, delta) => {
+    if (store?.storeClosedEnabled) return;
     setCart((prev) => {
       const nextQty = Math.max(0, (prev[itemId] || 0) + delta);
       if (nextQty === 0) {
@@ -547,7 +550,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   };
 
   const recordOrderSnapshot = () => {
-    if (cartItems.length === 0) return null;
+    if (store?.storeClosedEnabled || cartItems.length === 0) return null;
     const orderId = generateOrderId();
     const orderedAt = new Date().toISOString();
     const dueAt = new Date(Date.now() + deliveryTimeMinutes * 60000).toISOString();
@@ -694,10 +697,17 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                   <span>Login</span>
                 </button>
               )}
-              <span className="hidden xs:inline-flex px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 items-center gap-1">
-                <Clock className="w-3 h-3 shrink-0" />
-                <span>{deliveryTimeMinutes} Min</span>
-              </span>
+              {storeClosedEnabled ? (
+                <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 items-center gap-1">
+                  <PauseCircle className="w-3 h-3 shrink-0" />
+                  <span>Closed</span>
+                </span>
+              ) : (
+                <span className="hidden xs:inline-flex px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 items-center gap-1">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span>{deliveryTimeMinutes} Min</span>
+                </span>
+              )}
             </div>
           </div>
 
@@ -857,7 +867,11 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                         )}
                       </div>
 
-                      {item.inStock ? (
+                      {storeClosedEnabled ? (
+                        <span className="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold">
+                          Orders Paused
+                        </span>
+                      ) : item.inStock ? (
                         <div className="shrink-0">
                           {qty === 0 ? (
                             <button
@@ -922,8 +936,34 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
         )}
       </main>
 
-      {/* Sticky Bottom Cart Bar with Free Delivery Progress & Shop More */}
-      {cartCount > 0 && (
+      {/* Sticky Bottom Cart Bar (or Paused Strip when Shop is Closed) */}
+      {storeClosedEnabled ? (
+        <div className="fixed bottom-0 inset-x-0 z-40 bg-amber-50 border-t border-amber-300 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3.5 sm:px-4 py-3">
+          <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-amber-950 font-bold min-w-0">
+              <PauseCircle className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="truncate">
+                Online orders are paused
+                {storeReopenNote ? ` • ${storeReopenNote}` : ""}
+              </span>
+            </div>
+            {intlStorePhone && (
+              <a
+                href={`https://wa.me/${intlStorePhone}?text=${encodeURIComponent(
+                  `Hi ${store?.storeName || ""}, when will orders reopen?`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Message Shop</span>
+              </a>
+            )}
+          </div>
+        </div>
+      ) : (
+        cartCount > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.12)] px-3.5 sm:px-4 py-3">
           <div className="max-w-3xl mx-auto space-y-2">
             {freeDeliveryEnabled && (
@@ -987,10 +1027,11 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* Checkout / Cart Sheet */}
-      {checkoutOpen && (
+      {checkoutOpen && !storeClosedEnabled && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
           <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
             <div className="p-4 sm:p-5 bg-emerald-700 text-white flex items-center justify-between gap-2">
@@ -1366,7 +1407,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                   / {photoPreview.item.unit}
                 </span>
               </div>
-              {photoPreview.item.inStock && (
+              {photoPreview.item.inStock && !storeClosedEnabled && (
                 <button
                   type="button"
                   onClick={() => {
