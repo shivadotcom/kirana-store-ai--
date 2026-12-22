@@ -71,6 +71,10 @@ import {
   saveLocalDelivery,
 } from "./utils/deliveryHelper";
 import {
+  readInboundLog,
+  saveInboundLog,
+} from "./utils/storeAnalytics";
+import {
   loadStoreDataFromCloud,
   syncStoreProfile,
   syncPublicStorefront,
@@ -102,6 +106,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [incomingOrders, setIncomingOrders] = useState([]);
   const [deliveriesSyncError, setDeliveriesSyncError] = useState("");
+  const [inboundLog, setInboundLog] = useState([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("login");
@@ -315,6 +320,42 @@ export default function App() {
       };
       updated = [savedProd, ...products];
       showToast(`Added "${productData.name}" to inventory!`);
+      const initQty = Number(productData.currentStock) || 0;
+      const initCost = Number(productData.purchasePrice) || 0;
+      if (initQty > 0) {
+        appendInboundEntries([
+          {
+            id: `inb-${Date.now()}-${newId}`,
+            date: today,
+            productId: newId,
+            productName: productData.name,
+            qty: initQty,
+            unitCost: initCost,
+            totalCost: initQty * initCost,
+            source: "manual_add",
+          },
+        ]);
+      }
+    }
+    if (editingProduct) {
+      const deltaQty =
+        (Number(productData.currentStock) || 0) -
+        (Number(editingProduct.currentStock) || 0);
+      if (deltaQty > 0) {
+        const cost = Number(productData.purchasePrice) || 0;
+        appendInboundEntries([
+          {
+            id: `inb-${Date.now()}-${savedProd.id}`,
+            date: today,
+            productId: savedProd.id,
+            productName: savedProd.name,
+            qty: deltaQty,
+            unitCost: cost,
+            totalCost: deltaQty * cost,
+            source: "manual_restock",
+          },
+        ]);
+      }
     }
     setProducts(updated);
     saveProducts(updated);
@@ -607,6 +648,24 @@ export default function App() {
       syncPublicStorefront(user.uid, profile, result.updatedProducts).catch(console.error);
     }
     const enrichNote = result.enrichmentQueued > 0 ? ` • ${result.enrichmentQueued} flagged Enrich later` : "";
+    const grnDate = new Date().toISOString().split("T")[0];
+    const grnEntries = (queueRows || [])
+      .filter((r) => (Number(r.qty) || 0) > 0)
+      .map((r, idx) => {
+        const qty = Number(r.qty) || 0;
+        const unitCost = Number(r.purchasePrice || r.cost || 0);
+        return {
+          id: `inb-grn-${commitId || Date.now()}-${idx}`,
+          date: grnDate,
+          productId: r.productId || r.barcode || r.sku || "",
+          productName: r.name || "GRN Item",
+          qty,
+          unitCost,
+          totalCost: qty * unitCost,
+          source: "grn",
+        };
+      });
+    appendInboundEntries(grnEntries);
     showToast(`Committed ${result.committedCount} GRN item(s) to FEFO batches${enrichNote}!`);
   };
 
@@ -928,6 +987,20 @@ export default function App() {
         ? `Updated "${finalCustomer.name}"!`
         : `Added "${finalCustomer.name}" to CRM!`
     );
+  };
+
+  // Load inbound log whenever active user changes
+  useEffect(() => {
+    setInboundLog(readInboundLog(user?.uid || "default"));
+  }, [user?.uid]);
+
+  const appendInboundEntries = (entries = []) => {
+    if (!entries.length) return;
+    setInboundLog((prev) => {
+      const next = [...entries, ...prev];
+      saveInboundLog(user?.uid || "default", next);
+      return next;
+    });
   };
 
   // Live subscription to incoming storefront delivery orders
@@ -1402,6 +1475,11 @@ export default function App() {
               predictions={predictions}
               sales={sales}
               insights={insights}
+              inboundLog={inboundLog}
+              incomingOrders={incomingOrders}
+              customers={customers}
+              products={products}
+              ownerPin={profile?.ownerPin || "1234"}
               setActiveTab={setActiveTab}
               onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
               onOpenLogSale={() => {

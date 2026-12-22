@@ -13,12 +13,18 @@ import {
   Lightbulb,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
+import AnalyticsReportCard from "./AnalyticsReportCard";
 
 export default function DashboardView({
   summary,
   predictions,
   sales,
   insights,
+  inboundLog = [],
+  incomingOrders = [],
+  customers = [],
+  products = [],
+  ownerPin = "1234",
   setActiveTab,
   onOpenLogSale,
   onOpenAddProduct,
@@ -131,6 +137,15 @@ export default function DashboardView({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Unified Store Analytics & Reconciliation (Today / Yesterday / 7D / 15D / 30D / MTD / YTD) */}
+      <AnalyticsReportCard
+        sales={sales}
+        inboundLog={inboundLog}
+        incomingOrders={incomingOrders}
+        customers={customers}
+        products={products}
+        ownerPin={ownerPin}
+      />
       {/* 0. 30-SECOND QUICK START ONBOARDING (Shown when a new store has 0 products) */}
       {totalCount === 0 && (
         <div className="rounded-3xl bg-gradient-to-br from-[#0d1527] via-slate-900 to-emerald-950 text-white p-5 sm:p-6 shadow-xl border border-slate-800">
