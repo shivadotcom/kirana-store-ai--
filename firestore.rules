@@ -27,6 +27,16 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
       allow create, update, delete: if isOwner(uid);
+
+      // Incoming storefront orders placed by customers:
+      // Anyone can submit a new order (create-only); ONLY the shop owner can read/manage/update status.
+      match /incomingOrders/{orderId} {
+        allow create: if request.resource.data.orderId is string
+          && request.resource.data.items is list
+          && request.resource.data.items.size() > 0
+          && request.resource.data.grandTotal is number;
+        allow read, update, delete: if isOwner(uid);
+      }
     }
 
     // Shared SaaS Master Product Photo Catalog (upload once, benefit every future store).

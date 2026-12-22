@@ -65,6 +65,11 @@ import LandingView from "./components/LandingView";
 import MobileBottomNav from "./components/MobileBottomNav";
 import CustomerStorefrontView from "./components/CustomerStorefrontView";
 import CustomersView, { getTransactionRating } from "./components/CustomersView";
+import DeliveriesView from "./components/DeliveriesView";
+import {
+  readLocalDeliveries,
+  saveLocalDelivery,
+} from "./utils/deliveryHelper";
 import {
   loadStoreDataFromCloud,
   syncStoreProfile,
@@ -82,6 +87,8 @@ import {
   syncBatchSales,
   clearAllCloudCollections,
   seedSampleStoreCloud,
+  subscribeIncomingOrders,
+  updateIncomingOrder,
 } from "./utils/firestoreSync";
 
 export default function App() {
@@ -93,6 +100,8 @@ export default function App() {
   // Firebase Auth & Cloud Store State
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [incomingOrders, setIncomingOrders] = useState([]);
+  const [deliveriesSyncError, setDeliveriesSyncError] = useState("");
   const [cloudLoading, setCloudLoading] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("login");
@@ -921,6 +930,59 @@ export default function App() {
     );
   };
 
+  // Live subscription to incoming storefront delivery orders
+  useEffect(() => {
+    if (!user?.uid) {
+      setIncomingOrders([]);
+      setDeliveriesSyncError("");
+      return;
+    }
+    const localInitial = readLocalDeliveries(user.uid);
+    if (localInitial.length > 0) {
+      setIncomingOrders(localInitial);
+    }
+    const unsubscribe = subscribeIncomingOrders(
+      user.uid,
+      (cloudOrders) => {
+        setDeliveriesSyncError("");
+        const mergedMap = new Map();
+        readLocalDeliveries(user.uid).forEach((o) => mergedMap.set(o.orderId || o.id, o));
+        cloudOrders.forEach((o) => mergedMap.set(o.orderId || o.id, o));
+        setIncomingOrders(Array.from(mergedMap.values()));
+      },
+      (err) => {
+        console.warn("Incoming orders listener unavailable (publish firestore.rules):", err);
+        setDeliveriesSyncError("rules_pending");
+        setIncomingOrders(readLocalDeliveries(user.uid));
+      }
+    );
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [user?.uid]);
+
+  const handleUpdateIncomingOrder = (orderId, patch) => {
+    if (!user?.uid || !orderId) return;
+    setIncomingOrders((prev) =>
+      prev.map((o) => {
+        if ((o.orderId || o.id) === orderId) {
+          const updated = { ...o, ...patch };
+          saveLocalDelivery(user.uid, updated);
+          return updated;
+        }
+        return o;
+      })
+    );
+    updateIncomingOrder(user.uid, orderId, patch).catch(() => {});
+    if (patch.status === "delivered") {
+      showToast(`Order #${orderId} marked Delivered!`);
+    } else if (patch.paymentStatus === "collected") {
+      showToast(`Payment marked Collected for #${orderId}!`);
+    } else if (patch.status) {
+      showToast(`Order #${orderId} updated.`);
+    }
+  };
+
   // Delete CRM Customer (Owner PIN verified inside CustomersView)
   const handleDeleteCustomer = (custId, custName) => {
     const updated = customers.filter((c) => c.id !== custId);
@@ -1082,6 +1144,9 @@ export default function App() {
         setActiveTab={setActiveTab}
         restockCount={summary.productsNeedingRestock}
         deliveryRiskCount={summary.productsAtDeliveryRiskCount}
+        activeDeliveryCount={
+          incomingOrders.filter((o) => o.status !== "delivered" && o.status !== "cancelled").length
+        }
         targetDays={targetDays}
         currentLanguage={currentLanguage}
         t={t}
@@ -1221,6 +1286,16 @@ export default function App() {
               predictions={predictions}
               onOpenWhatsAppModal={handleOpenWhatsAppModal}
               hinglishMode={hinglishMode}
+            />
+          )}
+
+          {activeTab === "deliveries" && (
+            <DeliveriesView
+              orders={incomingOrders}
+              profile={profile}
+              onUpdateOrder={handleUpdateIncomingOrder}
+              onOpenSettings={() => setActiveTab("settings")}
+              cloudSyncError={deliveriesSyncError}
             />
           )}
 

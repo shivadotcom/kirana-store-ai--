@@ -1,0 +1,174 @@
+// Quick-Commerce Delivery Helpers (₹0 API Cost)
+// - Order ID generator (e.g. KS-482910)
+// - Haversine GPS distance calculator (Store <-> Customer)
+// - Google Maps free pin & turn-by-turn directions links
+// - SLA On-Time / Delayed calculator
+// - Post-delivery complaint / support WhatsApp link
+
+export const LOCAL_DELIVERIES_KEY = "kiranastock_incoming_orders_v1";
+
+export function generateOrderId() {
+  const num = Math.floor(100000 + Math.random() * 900000);
+  return `KS-${num}`;
+}
+
+export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
+  const aLat = Number(lat1);
+  const aLng = Number(lng1);
+  const bLat = Number(lat2);
+  const bLng = Number(lng2);
+  if (![aLat, aLng, bLat, bLng].every((v) => Number.isFinite(v))) {
+    return null;
+  }
+  const R = 6371000; // Earth radius in meters
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(bLat - aLat);
+  const dLng = toRad(bLng - aLng);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLng = Math.sin(dLng / 2);
+  const a =
+    sinDLat * sinDLat +
+    Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * sinDLng * sinDLng;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+export function formatDistance(meters) {
+  if (meters === null || meters === undefined || !Number.isFinite(Number(meters))) {
+    return "";
+  }
+  const m = Math.round(Number(meters));
+  if (m < 1000) return `${m}m`;
+  return `${(m / 1000).toFixed(2)} km`;
+}
+
+export function buildGoogleMapsPinUrl(lat, lng) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return "";
+  return `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
+}
+
+export function buildGoogleMapsDirectionsUrl(lat, lng) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return "";
+  return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`;
+}
+
+export function getOrderSlaInfo(order, nowMs = Date.now()) {
+  const orderedMs = order?.orderedAt ? new Date(order.orderedAt).getTime() : nowMs;
+  const committedMinutes = Number(order?.committedMinutes) || 15;
+  const dueMs = order?.dueAt
+    ? new Date(order.dueAt).getTime()
+    : orderedMs + committedMinutes * 60000;
+
+  if (order?.status === "cancelled") {
+    return {
+      state: "cancelled",
+      label: "Cancelled",
+      elapsedMinutes: Math.max(0, Math.round((nowMs - orderedMs) / 60000)),
+      committedMinutes,
+      delayedByMinutes: 0,
+    };
+  }
+
+  if (order?.status === "delivered") {
+    const deliveredMs = order?.deliveredAt ? new Date(order.deliveredAt).getTime() : nowMs;
+    const elapsedMinutes = Math.max(1, Math.round((deliveredMs - orderedMs) / 60000));
+    const delayedByMinutes = Math.max(0, Math.round((deliveredMs - dueMs) / 60000));
+    const isDelayed = deliveredMs > dueMs;
+    return {
+      state: isDelayed ? "delivered_delayed" : "delivered_on_time",
+      label: isDelayed
+        ? `Delayed (+${delayedByMinutes}m)`
+        : `On Time (${elapsedMinutes}m)`,
+      elapsedMinutes,
+      committedMinutes,
+      delayedByMinutes,
+      isDelayed,
+    };
+  }
+
+  const remainingMinutes = Math.ceil((dueMs - nowMs) / 60000);
+  const elapsedMinutes = Math.max(0, Math.round((nowMs - orderedMs) / 60000));
+  if (remainingMinutes < 0) {
+    return {
+      state: "delayed",
+      label: `DELAYED by ${Math.abs(remainingMinutes)}m`,
+      elapsedMinutes,
+      committedMinutes,
+      delayedByMinutes: Math.abs(remainingMinutes),
+      isDelayed: true,
+    };
+  }
+  if (remainingMinutes <= Math.max(3, Math.floor(committedMinutes * 0.25))) {
+    return {
+      state: "warning",
+      label: `${remainingMinutes}m left`,
+      elapsedMinutes,
+      committedMinutes,
+      delayedByMinutes: 0,
+      isDelayed: false,
+    };
+  }
+  return {
+    state: "on_track",
+    label: `${remainingMinutes}m left`,
+    elapsedMinutes,
+    committedMinutes,
+    delayedByMinutes: 0,
+    isDelayed: false,
+  };
+}
+
+export function buildSupportWhatsAppUrl(storePhone, storeName, order) {
+  const cleanPhone = String(storePhone || "").replace(/[^0-9]/g, "");
+  const intlPhone = cleanPhone
+    ? cleanPhone.startsWith("91")
+      ? cleanPhone
+      : `91${cleanPhone}`
+    : "";
+  const orderId = order?.orderId || order?.id || "Order";
+  const itemsList = (order?.items || [])
+    .map((i) => `${i.name} × ${i.qty}`)
+    .join(", ");
+  const msg = [
+    `🛠️ *Order Support / Issue*`,
+    `To: *${storeName || "Kirana Store"}*`,
+    `Order ID: *#${orderId}*`,
+    itemsList ? `Items: ${itemsList}` : "",
+    `Hi, I need help with my delivered order: `,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return intlPhone
+    ? `https://wa.me/${intlPhone}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+export function readLocalDeliveries(storeId) {
+  try {
+    const raw = localStorage.getItem(LOCAL_DELIVERIES_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    return Array.isArray(all[storeId]) ? all[storeId] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalDelivery(storeId, order) {
+  try {
+    const raw = localStorage.getItem(LOCAL_DELIVERIES_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    const existing = Array.isArray(all[storeId]) ? all[storeId] : [];
+    const idx = existing.findIndex((o) => o.id === order.id);
+    if (idx >= 0) {
+      existing[idx] = { ...existing[idx], ...order };
+      all[storeId] = existing;
+    } else {
+      all[storeId] = [order, ...existing].slice(0, 100);
+    }
+    localStorage.setItem(LOCAL_DELIVERIES_KEY, JSON.stringify(all));
+    return all[storeId];
+  } catch {
+    return [order];
+  }
+}

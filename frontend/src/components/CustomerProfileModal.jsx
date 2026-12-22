@@ -11,8 +11,10 @@ import {
   CheckCircle2,
   RotateCcw,
   Clock,
+  MessageSquare,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
+import { buildSupportWhatsAppUrl, formatDistance } from "../utils/deliveryHelper";
 
 export default function CustomerProfileModal({
   open,
@@ -23,6 +25,7 @@ export default function CustomerProfileModal({
   orders = [],
   onReorder,
   storeName = "Kirana Store",
+  storePhone = "",
 }) {
   const [tab, setTab] = useState("profile"); // 'profile' | 'orders'
   const [name, setName] = useState(profile?.name || "");
@@ -247,16 +250,29 @@ export default function CustomerProfileModal({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                            <span>Order #{order.id.slice(-5).toUpperCase()}</span>
+                          <div className="font-bold text-slate-900 flex items-center flex-wrap gap-1.5">
+                            <span>Order #{order.orderId || order.id.slice(-5).toUpperCase()}</span>
                             <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
-                              Sent on WhatsApp
+                              {order.status === "delivered"
+                                ? "Delivered"
+                                : order.status === "out_for_delivery"
+                                  ? "Out for Delivery"
+                                  : order.status === "packing"
+                                    ? "Packing"
+                                    : "Sent on WhatsApp"}
                             </span>
                           </div>
                           {dateLabel && (
-                            <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                            <div className="text-[10px] text-slate-500 flex items-center flex-wrap gap-1 mt-0.5">
                               <Clock className="w-3 h-3" />
                               <span>{dateLabel}</span>
+                              {order.committedMinutes && (
+                                <span>• Target {order.committedMinutes}m</span>
+                              )}
+                              {order.distanceMeters !== null &&
+                                order.distanceMeters !== undefined && (
+                                  <span>• {formatDistance(order.distanceMeters)}</span>
+                                )}
                             </div>
                           )}
                         </div>
@@ -285,21 +301,32 @@ export default function CustomerProfileModal({
                         ))}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-[10px] font-semibold text-slate-500">
                           {order.paymentPref}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onReorder(order);
-                            onClose();
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Reorder</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={buildSupportWhatsAppUrl(storePhone, storeName, order)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Need Help?</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onReorder(order);
+                              onClose();
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reorder</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );

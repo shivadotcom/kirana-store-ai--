@@ -12,6 +12,7 @@ import {
   ChevronRight,
   TrendingDown,
   Users,
+  Bike,
 } from "lucide-react";
 
 export default function Sidebar({
@@ -19,6 +20,7 @@ export default function Sidebar({
   setActiveTab,
   restockCount,
   deliveryRiskCount,
+  activeDeliveryCount = 0,
   targetDays,
   currentLanguage = "en",
   t = (key) => key,
@@ -51,6 +53,13 @@ export default function Sidebar({
       badgeCount: restockCount > 0 ? restockCount : undefined,
       alert: deliveryRiskCount > 0,
       icon: ClipboardList,
+    },
+    {
+      id: "deliveries",
+      label: "Deliveries",
+      subLabel: "SLA • On-Time • Maps",
+      badgeCount: activeDeliveryCount > 0 ? activeDeliveryCount : undefined,
+      icon: Bike,
     },
     {
       id: "customers",

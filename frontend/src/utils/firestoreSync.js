@@ -6,8 +6,12 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   writeBatch,
+  onSnapshot,
+  query,
+  orderBy,
 } from "firebase/firestore";
 import { db } from "../firebase";
 
@@ -216,6 +220,11 @@ export async function syncPublicStorefront(uid, profile, products = []) {
     freeDeliveryEnabled: profile?.freeDeliveryEnabled ?? true,
     freeDeliveryRadiusMeters: Number(profile?.freeDeliveryRadiusMeters ?? 500),
     freeDeliveryMinAmount: Number(profile?.freeDeliveryMinAmount ?? 200),
+    deliveryTimeMinutes: Number(profile?.deliveryTimeMinutes ?? 15),
+    smallOrderDeliveryFee: Number(profile?.smallOrderDeliveryFee ?? 30),
+    smallOrderHandlingFee: Number(profile?.smallOrderHandlingFee ?? 5),
+    storeLat: profile?.storeLat !== undefined && profile?.storeLat !== "" ? Number(profile.storeLat) : null,
+    storeLng: profile?.storeLng !== undefined && profile?.storeLng !== "" ? Number(profile.storeLng) : null,
     items: publicItems,
     updatedAt: new Date().toISOString(),
   });
@@ -226,4 +235,40 @@ export async function loadPublicStorefront(storeId) {
   const snap = await getDoc(doc(db, "publicStores", storeId));
   if (!snap.exists()) return null;
   return snap.data();
+}
+
+// Submit an incoming storefront order into publicStores/{storeId}/incomingOrders/{orderId}
+export async function submitIncomingOrder(storeId, order) {
+  if (!storeId || !order?.orderId) return false;
+  await setDoc(doc(db, "publicStores", storeId, "incomingOrders", order.orderId), order);
+  return true;
+}
+
+// Live real-time subscription for shop owner's Delivery Dashboard
+export function subscribeIncomingOrders(uid, onUpdate, onError) {
+  if (!uid) return () => {};
+  const q = query(
+    collection(db, "publicStores", uid, "incomingOrders"),
+    orderBy("orderedAt", "desc")
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const orders = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onUpdate(orders);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+// Update delivery / payment status of an incoming storefront order (Owner only)
+export async function updateIncomingOrder(uid, orderId, patch) {
+  if (!uid || !orderId) return false;
+  await updateDoc(doc(db, "publicStores", uid, "incomingOrders", orderId), {
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  });
+  return true;
 }

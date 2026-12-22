@@ -1,0 +1,463 @@
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  Truck,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  MapPin,
+  Phone,
+  MessageSquare,
+  IndianRupee,
+  Package,
+  RefreshCw,
+  Navigation,
+  XCircle,
+} from "lucide-react";
+import { formatINR } from "../utils/calculator";
+import {
+  getOrderSlaInfo,
+  formatDistance,
+  buildGoogleMapsDirectionsUrl,
+} from "../utils/deliveryHelper";
+
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "active", label: "Active" },
+  { id: "delayed", label: "Delayed" },
+  { id: "delivered", label: "Delivered" },
+  { id: "unpaid", label: "Payment Pending" },
+];
+
+const STATUS_BADGE = {
+  new: { label: "New Order", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  packing: { label: "Packing", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  out_for_delivery: { label: "Out for Delivery", cls: "bg-purple-50 text-purple-700 border-purple-200" },
+  delivered: { label: "Delivered", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  cancelled: { label: "Cancelled", cls: "bg-slate-100 text-slate-600 border-slate-200" },
+};
+
+const SLA_BADGE = {
+  on_track: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  warning: "bg-amber-50 text-amber-800 border-amber-300",
+  delayed: "bg-rose-50 text-rose-700 border-rose-300 font-black",
+  delivered_on_time: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  delivered_delayed: "bg-rose-50 text-rose-700 border-rose-200",
+  cancelled: "bg-slate-100 text-slate-500 border-slate-200",
+};
+
+export default function DeliveriesView({
+  orders = [],
+  profile = {},
+  onUpdateOrder,
+  onOpenSettings,
+  cloudSyncError = "",
+}) {
+  const [filter, setFilter] = useState("all");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Tick every 30s so active SLA countdowns stay accurate
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const enrichedOrders = useMemo(() => {
+    return (orders || [])
+      .map((order) => ({
+        ...order,
+        sla: getOrderSlaInfo(order, nowMs),
+      }))
+      .sort((a, b) => {
+        const at = new Date(a.orderedAt || 0).getTime();
+        const bt = new Date(b.orderedAt || 0).getTime();
+        return bt - at;
+      });
+  }, [orders, nowMs]);
+
+  const metrics = useMemo(() => {
+    const nonCancelled = enrichedOrders.filter((o) => o.status !== "cancelled");
+    const active = nonCancelled.filter((o) => o.status !== "delivered");
+    const delivered = nonCancelled.filter((o) => o.status === "delivered");
+    const delayed = nonCancelled.filter((o) => o.sla.isDelayed);
+    const onTimeDelivered = delivered.filter((o) => !o.sla.isDelayed);
+    const onTimeRate =
+      delivered.length > 0
+        ? Math.round((onTimeDelivered.length / delivered.length) * 100)
+        : 100;
+    const avgDeliveryMin =
+      delivered.length > 0
+        ? Math.round(
+            delivered.reduce((sum, o) => sum + (o.sla.elapsedMinutes || 0), 0) /
+              delivered.length
+          )
+        : Number(profile?.deliveryTimeMinutes) || 15;
+    const collectedTotal = nonCancelled
+      .filter((o) => o.paymentStatus === "collected")
+      .reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+
+    return {
+      total: nonCancelled.length,
+      activeCount: active.length,
+      deliveredCount: delivered.length,
+      delayedCount: delayed.length,
+      onTimeRate,
+      avgDeliveryMin,
+      collectedTotal,
+    };
+  }, [enrichedOrders, profile?.deliveryTimeMinutes]);
+
+  const filteredOrders = useMemo(() => {
+    return enrichedOrders.filter((o) => {
+      if (filter === "active") return o.status !== "delivered" && o.status !== "cancelled";
+      if (filter === "delayed") return o.sla.isDelayed && o.status !== "cancelled";
+      if (filter === "delivered") return o.status === "delivered";
+      if (filter === "unpaid") return o.paymentStatus !== "collected" && o.status !== "cancelled";
+      return true;
+    });
+  }, [enrichedOrders, filter]);
+
+  const handleStatusChange = (order, nextStatus) => {
+    const patch = { status: nextStatus };
+    if (nextStatus === "delivered") {
+      patch.deliveredAt = new Date().toISOString();
+    }
+    onUpdateOrder(order.orderId || order.id, patch);
+  };
+
+  const handleTogglePayment = (order) => {
+    const next = order.paymentStatus === "collected" ? "pending" : "collected";
+    onUpdateOrder(order.orderId || order.id, {
+      paymentStatus: next,
+      paymentCollectedAt: next === "collected" ? new Date().toISOString() : null,
+    });
+  };
+
+  const serviceRadius = Number(profile?.freeDeliveryRadiusMeters || 500);
+  const committedTarget = Number(profile?.deliveryTimeMinutes || 15);
+
+  return (
+    <div className="w-full max-w-6xl min-w-0 space-y-5 pb-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Truck className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>Delivery Dashboard</span>
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Committed SLA: <strong>{committedTarget} min</strong> • Service Radius:{" "}
+            <strong>{serviceRadius}m</strong> • Track on-time vs delayed orders live.
+          </p>
+        </div>
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="self-start sm:self-auto px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Edit Time / Fees / Pin</span>
+          </button>
+        )}
+      </div>
+
+      {cloudSyncError && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <div className="min-w-0">
+            <strong>Live cloud sync waiting on Firestore rules:</strong> Showing orders saved locally on this device. Publish the updated <code>firestore.rules</code> in Firebase Console to receive orders from customer phones in real time.
+          </div>
+        </div>
+      )}
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+        {[
+          { label: "Total Orders", value: metrics.total, color: "text-slate-900", icon: Package },
+          { label: "Active Now", value: metrics.activeCount, color: "text-blue-700", icon: Truck },
+          { label: "On-Time Rate", value: `${metrics.onTimeRate}%`, color: "text-emerald-700", icon: CheckCircle2 },
+          { label: "Delayed", value: metrics.delayedCount, color: metrics.delayedCount > 0 ? "text-rose-600" : "text-slate-700", icon: AlertTriangle },
+          { label: "Avg Time", value: `${metrics.avgDeliveryMin}m`, color: "text-indigo-700", icon: Clock },
+          { label: "Collected", value: formatINR(metrics.collectedTotal), color: "text-emerald-700", icon: IndianRupee },
+        ].map(({ label, value, color, icon: Icon }) => (
+          <div
+            key={label}
+            className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-2xs min-w-0"
+          >
+            <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-slate-500">
+              <span className="truncate">{label}</span>
+              <Icon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </div>
+            <div className={`text-base sm:text-lg font-black mt-1 truncate ${color}`}>
+              {value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filter Pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+              filter === f.id
+                ? "bg-slate-900 text-white"
+                : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setNowMs(Date.now())}
+          className="ml-auto px-2.5 py-1.5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-800 text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          title="Refresh SLA timers"
+        >
+          <RefreshCw className="w-3 h-3" />
+          <span className="hidden sm:inline">Refresh</span>
+        </button>
+      </div>
+
+      {/* Orders List */}
+      {filteredOrders.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-2">
+          <Truck className="w-10 h-10 text-slate-300 mx-auto" />
+          <div className="text-sm font-bold text-slate-700">No orders in this view</div>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            When customers place orders through your storefront link, they appear here automatically with Order ID, SLA timer, distance pin, and payment tracking.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredOrders.map((order) => {
+            const statusInfo = STATUS_BADGE[order.status] || STATUS_BADGE.new;
+            const slaCls = SLA_BADGE[order.sla.state] || SLA_BADGE.on_track;
+            const orderTime = order.orderedAt
+              ? new Date(order.orderedAt).toLocaleString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "";
+            const isPaid = order.paymentStatus === "collected";
+            const cleanPhone = String(order.customerPhone || "").replace(/[^0-9]/g, "");
+            const waPhone = cleanPhone
+              ? cleanPhone.startsWith("91")
+                ? cleanPhone
+                : `91${cleanPhone}`
+              : "";
+            const mapsUrl =
+              order.customerLat && order.customerLng
+                ? buildGoogleMapsDirectionsUrl(order.customerLat, order.customerLng)
+                : "";
+            const outsideZone =
+              order.distanceMeters !== null &&
+              order.distanceMeters !== undefined &&
+              Number(order.distanceMeters) > serviceRadius;
+
+            return (
+              <div
+                key={order.id || order.orderId}
+                className={`bg-white rounded-2xl border p-4 shadow-2xs space-y-3 min-w-0 ${
+                  order.sla.state === "delayed"
+                    ? "border-rose-300 ring-1 ring-rose-100"
+                    : "border-slate-200/90"
+                }`}
+              >
+                {/* Top Row: Order ID, Badges, Total */}
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <span className="text-sm font-black text-slate-900">
+                        #{order.orderId || order.id}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusInfo.cls}`}
+                      >
+                        {statusInfo.label}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${slaCls}`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>{order.sla.label}</span>
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Ordered: {orderTime} • Target: {order.committedMinutes || committedTarget}m
+                    </div>
+                  </div>
+
+                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
+                    <div className="text-base font-black text-emerald-700">
+                      {formatINR(order.grandTotal)}
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        isPaid
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {isPaid ? "Payment Collected ✓" : `Payment Pending (${order.paymentPref || "COD"})`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Customer Details + Distance Pin */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-bold text-slate-900">
+                      {order.customerName || "Customer"}{" "}
+                      {order.customerVerified && (
+                        <span className="text-[10px] font-semibold text-emerald-700">
+                          • Verified ({order.customerProvider || "Account"})
+                        </span>
+                      )}
+                    </div>
+                    {order.customerAddress && (
+                      <div className="text-slate-600 flex items-start gap-1 break-words">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{order.customerAddress}</span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {cleanPhone && (
+                        <a
+                          href={`tel:${cleanPhone}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-[11px]"
+                        >
+                          <Phone className="w-3 h-3" />
+                          <span>{order.customerPhone}</span>
+                        </a>
+                      )}
+                      {waPhone && (
+                        <a
+                          href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
+                            `Hi ${order.customerName || ""}, update on your order #${order.orderId} from ${profile?.storeName || "our store"}:`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-[11px]"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      {order.distanceMeters !== null && order.distanceMeters !== undefined && (
+                        <span
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                            outsideZone
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-blue-50 text-blue-700 border-blue-200"
+                          }`}
+                        >
+                          {formatDistance(order.distanceMeters)} from store
+                          {outsideZone ? " (Outside Zone)" : ""}
+                        </span>
+                      )}
+                      {mapsUrl && (
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px]"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>Directions</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Items Summary */}
+                  <div className="bg-slate-50 rounded-xl border border-slate-200/80 p-2.5 space-y-1 text-[11px]">
+                    {(order.items || []).map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-slate-700">
+                          {item.name} × {item.qty}
+                        </span>
+                        <span className="font-semibold text-slate-900 shrink-0">
+                          {formatINR(item.sellingPrice * item.qty)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="pt-1 mt-1 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
+                      <span>
+                        Subtotal {formatINR(order.subtotal || order.grandTotal)} • Delivery{" "}
+                        {order.deliveryFee > 0 ? formatINR(order.deliveryFee) : "FREE"} • Handling{" "}
+                        {order.handlingFee > 0 ? formatINR(order.handlingFee) : "₹0"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Bar */}
+                {order.status !== "cancelled" && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    {order.status === "new" && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(order, "packing")}
+                        className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Start Packing
+                      </button>
+                    )}
+                    {(order.status === "new" || order.status === "packing") && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(order, "out_for_delivery")}
+                        className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Out for Delivery
+                      </button>
+                    )}
+                    {order.status !== "delivered" && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(order, "delivered")}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Mark Delivered
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePayment(order)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                        isPaid
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                      }`}
+                    >
+                      {isPaid ? "Payment Collected ✓" : "Mark Payment Collected"}
+                    </button>
+
+                    {order.status !== "delivered" && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(order, "cancelled")}
+                        className="ml-auto px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Cancel</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

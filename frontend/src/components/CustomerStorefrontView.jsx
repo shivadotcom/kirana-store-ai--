@@ -24,8 +24,15 @@ import {
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { customerAuth } from "../firebase";
-import { loadPublicStorefront } from "../utils/firestoreSync";
+import { loadPublicStorefront, submitIncomingOrder } from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
+import {
+  generateOrderId,
+  haversineDistanceMeters,
+  formatDistance,
+  buildGoogleMapsPinUrl,
+  saveLocalDelivery,
+} from "../utils/deliveryHelper";
 import ProductPhotoSlider from "./ProductPhotoSlider";
 import CustomerAuthModal from "./CustomerAuthModal";
 import CustomerProfileModal from "./CustomerProfileModal";
@@ -99,6 +106,13 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [customerOrders, setCustomerOrders] = useState(() => loadSavedOrders(storeId));
+
+  // Customer GPS location pin for distance verification
+  const [customerLat, setCustomerLat] = useState(null);
+  const [customerLng, setCustomerLng] = useState(null);
+  const [locatingCustomer, setLocatingCustomer] = useState(false);
+  const [locationNote, setLocationNote] = useState("");
+  const [lastPlacedOrderId, setLastPlacedOrderId] = useState("");
 
   // Checkout sheet state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -269,11 +283,30 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const freeDeliveryEnabled = store?.freeDeliveryEnabled ?? true;
   const freeRadius = Number(store?.freeDeliveryRadiusMeters ?? 500);
   const freeMin = Number(store?.freeDeliveryMinAmount ?? 200);
+  const deliveryTimeMinutes = Number(store?.deliveryTimeMinutes ?? 15);
+  const smallOrderDeliveryFee = Number(store?.smallOrderDeliveryFee ?? SMALL_ORDER_DELIVERY_FEE);
+  const smallOrderHandlingFee = Number(store?.smallOrderHandlingFee ?? SMALL_ORDER_HANDLING_FEE);
   const unlockedFreeDelivery = freeDeliveryEnabled && cartSubtotal >= freeMin;
 
+  const distanceMeters = useMemo(() => {
+    if (
+      customerLat === null ||
+      customerLng === null ||
+      store?.storeLat === null ||
+      store?.storeLat === undefined ||
+      store?.storeLng === null ||
+      store?.storeLng === undefined
+    ) {
+      return null;
+    }
+    return haversineDistanceMeters(store.storeLat, store.storeLng, customerLat, customerLng);
+  }, [customerLat, customerLng, store?.storeLat, store?.storeLng]);
+
+  const outsideDeliveryZone = distanceMeters !== null && distanceMeters > freeRadius;
+
   const needsSmallOrderFee = cartCount > 0 && cartSubtotal < freeMin;
-  const deliveryFee = needsSmallOrderFee ? SMALL_ORDER_DELIVERY_FEE : 0;
-  const handlingFee = needsSmallOrderFee ? SMALL_ORDER_HANDLING_FEE : 0;
+  const deliveryFee = needsSmallOrderFee ? smallOrderDeliveryFee : 0;
+  const handlingFee = needsSmallOrderFee ? smallOrderHandlingFee : 0;
   const totalExtraFee = deliveryFee + handlingFee;
   const grandTotal = cartSubtotal + totalExtraFee;
   const amountToUnlockFree = Math.max(0, freeMin - cartSubtotal);
@@ -298,16 +331,46 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     }
   };
 
-  const buildOrderMessage = () => {
+  const handleShareCustomerLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationNote("Location check not supported on this browser.");
+      return;
+    }
+    setLocatingCustomer(true);
+    setLocationNote("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setCustomerLat(lat);
+        setCustomerLng(lng);
+        setLocatingCustomer(false);
+        setLocationNote("Location pin attached for faster delivery.");
+      },
+      () => {
+        setLocatingCustomer(false);
+        setLocationNote("Location permission denied. Delivery boy will use your typed address.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const buildOrderMessage = (orderIdForMsg = "") => {
     const verificationLine = customerProfile
       ? customerProfile.verified
         ? `✅ *Verified Customer* (${customerProfile.provider})`
         : `📱 *Returning Customer* (${customerProfile.provider})`
       : `👤 *Guest Order*`;
 
+    const mapsPin =
+      customerLat !== null && customerLng !== null
+        ? buildGoogleMapsPinUrl(customerLat, customerLng)
+        : "";
+
     const lines = [
-      `🛒 *New ${freeRadius}m Kirana Order*`,
+      `🛒 *New Kirana Order${orderIdForMsg ? ` #${orderIdForMsg}` : ""}*`,
       `To: *${store?.storeName || "Kirana Store"}*`,
+      `⏱ Committed Delivery: *${deliveryTimeMinutes} min*`,
       verificationLine,
       ``,
       `*Items:*`,
@@ -330,29 +393,53 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       unlockedFreeDelivery
         ? `🚚 *Delivery:* FREE ${freeRadius}m Delivery (₹0 extra charge)`
         : `🚚 *Delivery:* Local Delivery (below ₹${freeMin} fee applied)`,
+      distanceMeters !== null
+        ? `📏 *Distance from Store:* ${formatDistance(distanceMeters)}${outsideDeliveryZone ? " (Outside Zone)" : ""}`
+        : "",
       `💳 *Payment:* ${paymentPref}`,
       customerName ? `👤 *Customer:* ${customerName}` : "",
       customerPhone ? `📞 *Phone:* ${customerPhone}` : "",
       customerAddress ? `📍 *Address (within ${freeRadius}m):* ${customerAddress}` : "",
+      mapsPin ? `🗺️ *Location Pin:* ${mapsPin}` : "",
     ].filter(Boolean);
 
     return lines.join("\n");
   };
 
   const handleCopyOrder = async () => {
-    recordOrderSnapshot();
+    const order = recordOrderSnapshot();
     try {
-      await navigator.clipboard.writeText(buildOrderMessage());
+      await navigator.clipboard.writeText(buildOrderMessage(order?.orderId || ""));
       setCopiedOrder(true);
       setTimeout(() => setCopiedOrder(false), 2000);
     } catch (_) {}
   };
 
   const recordOrderSnapshot = () => {
-    if (cartItems.length === 0) return;
+    if (cartItems.length === 0) return null;
+    const orderId = generateOrderId();
+    const orderedAt = new Date().toISOString();
+    const dueAt = new Date(Date.now() + deliveryTimeMinutes * 60000).toISOString();
+
     const order = {
-      id: `ord_${Date.now()}`,
-      createdAt: new Date().toISOString(),
+      id: orderId,
+      orderId,
+      createdAt: orderedAt,
+      orderedAt,
+      dueAt,
+      committedMinutes: deliveryTimeMinutes,
+      deliveredAt: null,
+      status: "new",
+      paymentStatus: "pending",
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      customerAddress: customerAddress.trim(),
+      customerEmail: customerProfile?.email || "",
+      customerProvider: customerProfile?.provider || "Guest",
+      customerVerified: Boolean(customerProfile?.verified),
+      customerLat,
+      customerLng,
+      distanceMeters,
       items: cartItems.map((i) => ({
         id: i.id,
         name: i.name,
@@ -366,8 +453,15 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       grandTotal,
       paymentPref,
     };
+
     const updated = saveCustomerOrder(storeId, order);
     setCustomerOrders(updated);
+    saveLocalDelivery(storeId, order);
+    setLastPlacedOrderId(orderId);
+
+    // Sync live to shop owner's Delivery Dashboard in Firestore
+    submitIncomingOrder(storeId, order).catch(() => {});
+    return order;
   };
 
   const handleReorder = (order) => {
@@ -471,7 +565,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
               )}
               <span className="hidden xs:inline-flex px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 items-center gap-1">
                 <Clock className="w-3 h-3 shrink-0" />
-                <span>15 Min</span>
+                <span>{deliveryTimeMinutes} Min</span>
               </span>
             </div>
           </div>
@@ -484,7 +578,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                 <span>
                   FREE {freeRadius}m Delivery on ₹{freeMin}+{" "}
                   <span className="font-medium text-emerald-100">
-                    (below ₹{freeMin}: ₹30 delivery + ₹5 handling)
+                    (below ₹{freeMin}: ₹{smallOrderDeliveryFee} delivery + ₹{smallOrderHandlingFee} handling)
                   </span>
                 </span>
               </div>
@@ -674,7 +768,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                     </span>
                   ) : (
                     <span className="text-amber-700 truncate">
-                      Add {formatINR(amountToUnlockFree)} more to save ₹{SMALL_ORDER_DELIVERY_FEE + SMALL_ORDER_HANDLING_FEE} (₹30 delivery + ₹5 handling)
+                      Add {formatINR(amountToUnlockFree)} more to save ₹{smallOrderDeliveryFee + smallOrderHandlingFee} (₹{smallOrderDeliveryFee} delivery + ₹{smallOrderHandlingFee} handling)
                     </span>
                   )}
                   <span className="text-[10px] text-slate-500 shrink-0">
@@ -887,6 +981,44 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
+
+                {/* Free GPS Distance Check & Map Pin */}
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Verify Distance &amp; Pin</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleShareCustomerLocation}
+                      disabled={locatingCustomer}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-[10px] font-bold hover:bg-emerald-50 cursor-pointer disabled:opacity-60"
+                    >
+                      {locatingCustomer ? "Checking..." : customerLat !== null ? "Update Pin" : "Use My Location"}
+                    </button>
+                  </div>
+                  {distanceMeters !== null && (
+                    <div
+                      className={`text-[11px] font-bold ${
+                        outsideDeliveryZone ? "text-rose-700" : "text-emerald-700"
+                      }`}
+                    >
+                      {outsideDeliveryZone
+                        ? `⚠️ ${formatDistance(distanceMeters)} away — outside ${freeRadius}m delivery zone (pickup / call shop)`
+                        : `✅ ${formatDistance(distanceMeters)} from store — inside ${freeRadius}m delivery zone`}
+                    </div>
+                  )}
+                  {locationNote && (
+                    <div className="text-[10px] text-slate-500">{locationNote}</div>
+                  )}
+                </div>
+
+                {lastPlacedOrderId && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-semibold">
+                    Order <strong>#{lastPlacedOrderId}</strong> sent to dashboard! Track it under your Profile → Orders.
+                  </div>
+                )}
               </div>
 
               {/* Payment Preference */}
@@ -942,7 +1074,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                     onClick={handleShopMore}
                     className="w-full mt-1.5 py-2 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer"
                   >
-                    + Add {formatINR(amountToUnlockFree)} more to save ₹35 in fees
+                    + Add {formatINR(amountToUnlockFree)} more to save ₹{smallOrderDeliveryFee + smallOrderHandlingFee} in fees
                   </button>
                 )}
               </div>
@@ -1088,6 +1220,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
         orders={customerOrders}
         onReorder={handleReorder}
         storeName={store.storeName}
+        storePhone={store.phone}
       />
     </div>
   );
