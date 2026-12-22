@@ -42,6 +42,56 @@ export default function CustomersView({
   const [deletePin, setDeletePin] = useState("");
   const [deletePinError, setDeletePinError] = useState("");
 
+  // Partial / Full Khata Payment Modal State
+  const [payTarget, setPayTarget] = useState(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMode, setPayMode] = useState("");
+  const [payNote, setPayNote] = useState("");
+  const [payError, setPayError] = useState("");
+
+  const openPayModal = (cust) => {
+    setPayTarget(cust);
+    setPayAmount("");
+    setPayMode("");
+    setPayNote("");
+    setPayError("");
+  };
+
+  const handleRecordKhataPayment = (e) => {
+    e.preventDefault();
+    if (!payTarget) return;
+    const due = Number(payTarget.khataBalance) || 0;
+    const amt = Number(payAmount);
+    if (!amt || amt <= 0) {
+      setPayError("Enter a valid payment amount greater than ₹0.");
+      return;
+    }
+    if (amt > due) {
+      setPayError(`Amount cannot exceed pending Khata due (${formatINR(due)}).`);
+      return;
+    }
+    if (!payMode) {
+      setPayError("Please select payment mode (Cash or UPI / QR).");
+      return;
+    }
+    const remaining = Math.max(0, due - amt);
+    const entry = {
+      id: `kp-${Date.now()}`,
+      amount: amt,
+      mode: payMode,
+      note: payNote.trim(),
+      balanceAfter: remaining,
+      date: new Date().toISOString().split("T")[0],
+    };
+    const prevLedger = Array.isArray(payTarget.khataPayments) ? payTarget.khataPayments : [];
+    onSaveCustomer({
+      ...payTarget,
+      khataBalance: remaining,
+      khataPayments: [entry, ...prevLedger].slice(0, 50),
+    });
+    setPayTarget(null);
+  };
+
   const expectedPin = String(profile?.ownerPin || "1234");
 
   const [form, setForm] = useState({
@@ -338,6 +388,16 @@ export default function CustomersView({
                   <p className="text-[11px] text-slate-600 italic">Note: {cust.notes}</p>
                 )}
 
+                {Array.isArray(cust.khataPayments) && cust.khataPayments.length > 0 && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 border border-blue-100 text-[10px] text-blue-900 flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      Last paid: <b>{formatINR(cust.khataPayments[0].amount)}</b> ({cust.khataPayments[0].mode})
+                      {cust.khataPayments[0].note ? ` • ${cust.khataPayments[0].note}` : ""}
+                    </span>
+                    <span className="text-blue-600 shrink-0 font-medium">{cust.khataPayments[0].date}</span>
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -352,14 +412,14 @@ export default function CustomersView({
                         <span>{khata > 0 ? "WhatsApp Reminder (₹0)" : "WhatsApp VIP (₹0)"}</span>
                       </a>
                     )}
-                    {khata > 0 && onSettleKhata && (
+                    {khata > 0 && (
                       <button
                         type="button"
-                        onClick={() => onSettleKhata(cust.id)}
+                        onClick={() => openPayModal(cust)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Mark Khata Paid</span>
+                        <span>Receive Payment</span>
                       </button>
                     )}
                   </div>
@@ -389,6 +449,142 @@ export default function CustomersView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Receive Partial / Full Khata Payment Modal */}
+      {payTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Receive Khata Payment</h3>
+                <p className="text-xs text-slate-500">
+                  {payTarget.name} • Pending:{" "}
+                  <b className="text-rose-600">{formatINR(payTarget.khataBalance || 0)}</b>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRecordKhataPayment} className="space-y-3 text-xs">
+              {/* Quick Deposit Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: `Full (${formatINR(payTarget.khataBalance || 0)})`, val: Number(payTarget.khataBalance) || 0 },
+                  { label: `Half (${formatINR(Math.round((Number(payTarget.khataBalance) || 0) / 2))})`, val: Math.round((Number(payTarget.khataBalance) || 0) / 2) },
+                  ...[500, 1000, 5000]
+                    .filter((amt) => amt < (Number(payTarget.khataBalance) || 0))
+                    .map((amt) => ({ label: formatINR(amt), val: amt })),
+                ].map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => {
+                      setPayAmount(String(chip.val));
+                      setPayError("");
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                      Number(payAmount) === chip.val
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Amount Received (₹) *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max={Number(payTarget.khataBalance) || 0}
+                  step="1"
+                  required
+                  value={payAmount}
+                  onChange={(e) => {
+                    setPayAmount(e.target.value);
+                    setPayError("");
+                  }}
+                  placeholder="e.g. 5000 (partial or full deposit)"
+                  className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              {/* Payment Mode (Explicit Pick) */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Received Via *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {["Cash", "UPI / QR"].map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        setPayMode(mode);
+                        setPayError("");
+                      }}
+                      className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                        payMode === mode
+                          ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {mode === "Cash" ? "💵 Cash" : "📱 UPI / QR"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="text"
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                placeholder="Note (optional, e.g. Monthly partial deposit)"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+              />
+
+              {/* Remaining Balance Preview */}
+              {Number(payAmount) > 0 && Number(payAmount) <= (Number(payTarget.khataBalance) || 0) && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                  <span className="font-semibold text-emerald-900">Remaining Khata Due:</span>
+                  <span className="text-sm font-black text-emerald-800">
+                    {formatINR((Number(payTarget.khataBalance) || 0) - Number(payAmount))}
+                    {(Number(payTarget.khataBalance) || 0) - Number(payAmount) === 0 && " (Settled ✓)"}
+                  </span>
+                </div>
+              )}
+
+              {payError && <p className="text-[11px] font-semibold text-rose-600">{payError}</p>}
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPayTarget(null)}
+                  className="px-3.5 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                >
+                  Record Payment
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
