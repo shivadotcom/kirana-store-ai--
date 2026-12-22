@@ -1,6 +1,5 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
-  Settings,
   Store,
   RotateCcw,
   Download,
@@ -21,10 +20,107 @@ import {
   QrCode,
   LogOut,
   AlertTriangle,
+  Pencil,
+  Link2,
 } from "lucide-react";
-import { downloadFile } from "../utils/csvHelper";
-import { exportBackupJSON, importBackupJSON } from "../utils/storage";
+import { importBackupJSON } from "../utils/storage";
 import { INDIAN_LANGUAGES } from "../utils/i18n";
+
+const STORE_LINK_TOKEN = "__STORE_LINK__";
+
+function buildPromoStrings({
+  lang,
+  storeName,
+  freeDeliveryEnabled,
+  radiusMeters,
+  minAmount,
+  storefrontUrl,
+  phone,
+  forDisplay = false,
+}) {
+  const cleanName = (storeName || "").trim() || "Our Store";
+  const cleanPhone = (phone || "").trim();
+  const radiusNum = Number(radiusMeters) || 0;
+  const minNum = Number(minAmount) || 0;
+  const linkValue = forDisplay ? STORE_LINK_TOKEN : storefrontUrl;
+
+  const copy = {
+    hi: {
+      orderIntro: "ऑनलाइन किराना ऑर्डर करें!",
+      freeDelivery: (r) => `${r}m के अंदर FREE डिलीवरी`,
+      minOrder: (m) => `न्यूनतम ऑर्डर: ₹${m}`,
+      orderHere: "यहाँ ऑर्डर करें:",
+      whatsapp: "WhatsApp:",
+    },
+    hinglish: {
+      orderIntro: "Online groceries order karein!",
+      freeDelivery: (r) => `${r}m ke andar FREE delivery`,
+      minOrder: (m) => `Minimum order: ₹${m}`,
+      orderHere: "Yahan order karein:",
+      whatsapp: "WhatsApp:",
+    },
+    gu: {
+      orderIntro: "ઓનલાઈન કરિયાણું ઓર્ડર કરો!",
+      freeDelivery: (r) => `${r}m ની અંદર FREE ડિલિવરી`,
+      minOrder: (m) => `ન્યૂનતમ ઓર્ડર: ₹${m}`,
+      orderHere: "અહીં ઓર્ડર કરો:",
+      whatsapp: "WhatsApp:",
+    },
+    mr: {
+      orderIntro: "ऑनलाइन किराणा ऑर्डर करा!",
+      freeDelivery: (r) => `${r}m मध्ये FREE डिलिव्हरी`,
+      minOrder: (m) => `किमान ऑर्डर: ₹${m}`,
+      orderHere: "येथे ऑर्डर करा:",
+      whatsapp: "WhatsApp:",
+    },
+    en: {
+      orderIntro: "Order groceries online!",
+      freeDelivery: (r) => `FREE delivery within ${r}m`,
+      minOrder: (m) => `Minimum order: ₹${m}`,
+      orderHere: "Order here:",
+      whatsapp: "WhatsApp:",
+    },
+  };
+
+  const tCopy = copy[lang] || copy.en;
+  const lines = [`🏪 *${cleanName}*`, "", `🛒 ${tCopy.orderIntro}`];
+
+  const benefitLines = [];
+  if (freeDeliveryEnabled && radiusNum > 0) {
+    benefitLines.push(`🚚 ${tCopy.freeDelivery(radiusNum)}`);
+  }
+  if (minNum > 0) {
+    benefitLines.push(`💰 ${tCopy.minOrder(minNum)}`);
+  }
+  if (benefitLines.length > 0) {
+    lines.push("", ...benefitLines);
+  }
+
+  if (storefrontUrl) {
+    lines.push("", `📲 ${tCopy.orderHere}`, linkValue);
+  }
+  if (cleanPhone) {
+    lines.push("", `💬 ${tCopy.whatsapp} ${cleanPhone}`);
+  }
+
+  return lines.join("\n");
+}
+
+function getCompactStoreLinkLabel(url) {
+  if (!url) return "";
+  try {
+    const parsed = new URL(url);
+    const shopId = parsed.searchParams.get("shop");
+    if (shopId) {
+      const shortId =
+        shopId.length > 10 ? `${shopId.slice(0, 6)}...${shopId.slice(-4)}` : shopId;
+      return `${parsed.host}/?shop=${shortId}`;
+    }
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return url.length > 36 ? `${url.slice(0, 24)}...${url.slice(-8)}` : url;
+  }
+}
 
 export default function SettingsView({
   profile,
@@ -38,7 +134,6 @@ export default function SettingsView({
   currentLanguage = "en",
   onSelectLanguage,
   t = (key) => key,
-  hinglishMode,
 }) {
   const [formData, setFormData] = useState({
     freeDeliveryEnabled: true,
@@ -52,13 +147,77 @@ export default function SettingsView({
   const [showAllLanguages, setShowAllLanguages] = useState(false);
   const [copiedPromo, setCopiedPromo] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isEditingPromo, setIsEditingPromo] = useState(false);
+  const [customPromoMessage, setCustomPromoMessage] = useState("");
+  const [downloadingQr, setDownloadingQr] = useState(false);
 
   const storefrontUrl = userUid ? `${window.location.origin}/?shop=${userUid}` : "";
+  const compactStoreLink = useMemo(
+    () => getCompactStoreLinkLabel(storefrontUrl),
+    [storefrontUrl]
+  );
   const qrImageUrl = storefrontUrl
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(storefrontUrl)}`
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(storefrontUrl)}`
     : "";
 
-  const deliveryOfferText = `🏠 *${formData.storeName || "Our Kirana Store"}* — FREE Home Delivery within *${formData.freeDeliveryRadiusMeters || 500}m* on orders *₹${formData.freeDeliveryMinAmount || 200}+*!\n✅ ₹0 Delivery Charge | ✅ ₹0 Handling Fee\n${storefrontUrl ? `🛒 Order online in 15 mins: ${storefrontUrl}\n` : ""}📲 Or send your list on WhatsApp${formData.phone ? ` (${formData.phone})` : ""}!`;
+  const generatedPromoDisplay = useMemo(
+    () =>
+      buildPromoStrings({
+        lang: currentLanguage,
+        storeName: formData.storeName,
+        freeDeliveryEnabled: Boolean(formData.freeDeliveryEnabled),
+        radiusMeters: formData.freeDeliveryRadiusMeters,
+        minAmount: formData.freeDeliveryMinAmount,
+        storefrontUrl,
+        phone: formData.phone,
+        forDisplay: true,
+      }),
+    [
+      currentLanguage,
+      formData.storeName,
+      formData.freeDeliveryEnabled,
+      formData.freeDeliveryRadiusMeters,
+      formData.freeDeliveryMinAmount,
+      storefrontUrl,
+      formData.phone,
+    ]
+  );
+
+  const generatedPromoFull = useMemo(
+    () =>
+      buildPromoStrings({
+        lang: currentLanguage,
+        storeName: formData.storeName,
+        freeDeliveryEnabled: Boolean(formData.freeDeliveryEnabled),
+        radiusMeters: formData.freeDeliveryRadiusMeters,
+        minAmount: formData.freeDeliveryMinAmount,
+        storefrontUrl,
+        phone: formData.phone,
+        forDisplay: false,
+      }),
+    [
+      currentLanguage,
+      formData.storeName,
+      formData.freeDeliveryEnabled,
+      formData.freeDeliveryRadiusMeters,
+      formData.freeDeliveryMinAmount,
+      storefrontUrl,
+      formData.phone,
+    ]
+  );
+
+  useEffect(() => {
+    if (!isEditingPromo) {
+      setCustomPromoMessage(generatedPromoFull);
+    }
+  }, [generatedPromoFull, isEditingPromo]);
+
+  const activePromoFullText = useMemo(() => {
+    if (customPromoMessage && customPromoMessage.trim().length > 0) {
+      return customPromoMessage;
+    }
+    return generatedPromoFull;
+  }, [customPromoMessage, generatedPromoFull]);
 
   const handleCopyLink = async () => {
     if (!storefrontUrl) return;
@@ -71,13 +230,39 @@ export default function SettingsView({
 
   const handleCopyPromo = async () => {
     try {
-      await navigator.clipboard.writeText(deliveryOfferText);
+      await navigator.clipboard.writeText(activePromoFullText);
       setCopiedPromo(true);
       setTimeout(() => setCopiedPromo(false), 2000);
     } catch (_) {}
   };
 
-  // In compact mode, show top 7 primary languages (ensuring selected language is included)
+  const handleDownloadQr = async () => {
+    if (!qrImageUrl) return;
+    setDownloadingQr(true);
+    try {
+      const response = await fetch(qrImageUrl);
+      if (!response.ok) throw new Error("Failed to fetch QR");
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      const slug = (formData.storeName || "kiranastock")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      a.download = `${slug || "kiranastock"}-store-qr.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch (_) {
+      window.open(qrImageUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingQr(false);
+    }
+  };
+
+  // Show top 7 popular languages by default (ensuring selected language is always visible)
   const displayedLanguages = useMemo(() => {
     if (showAllLanguages) return INDIAN_LANGUAGES;
     const initialBatch = INDIAN_LANGUAGES.slice(0, 7);
@@ -108,7 +293,6 @@ export default function SettingsView({
       null,
       2
     );
-    // Use full export from storage if possible
     const fileContent = localStorage.getItem("kiranastock_products_v1")
       ? JSON.stringify(
           {
@@ -131,7 +315,7 @@ export default function SettingsView({
     a.href = url;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(a);
+    URL.revokeObjectURL(url);
   };
 
   const handleImportFile = (e) => {
@@ -144,7 +328,10 @@ export default function SettingsView({
         const content = event.target?.result;
         const res = importBackupJSON(content);
         if (res.success) {
-          setImportStatus({ success: true, message: `Successfully restored ${res.count} products! Reloading...` });
+          setImportStatus({
+            success: true,
+            message: `Successfully restored ${res.count} products! Reloading...`,
+          });
           setTimeout(() => window.location.reload(), 1500);
         } else {
           setImportStatus({ success: false, message: res.error });
@@ -156,40 +343,45 @@ export default function SettingsView({
     reader.readAsText(file);
   };
 
+  const isCustomEdited =
+    customPromoMessage.trim().length > 0 && customPromoMessage !== generatedPromoFull;
+
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="w-full max-w-4xl min-w-0 space-y-5 sm:space-y-6 pb-6">
       {/* Top Header */}
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">{t("settingsTitle")}</h2>
-        <p className="text-xs text-slate-500">
-          Configure store identity, prediction parameters, and choose preferred Indian language
+      <div className="min-w-0">
+        <h2 className="text-lg sm:text-xl font-bold text-slate-900 break-words">
+          {t("settingsTitle")}
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5 break-words">
+          Configure store identity, delivery offers, and preferred Indian language.
         </p>
       </div>
 
       {/* 1. Indian Languages Selector Section */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
+      <section className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800 shrink-0">
               <Languages className="w-5 h-5 text-emerald-700" />
             </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
                 {t("appLanguage")}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 break-words">
                 {t("appLanguageSubtitle")}
               </p>
             </div>
           </div>
-          <span className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <Globe className="w-3.5 h-3.5 text-emerald-600" />
-            <span>14 Indian Languages (भारतीय भाषाएं)</span>
+          <span className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 max-w-full">
+            <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="truncate">14 Indian Languages</span>
           </span>
         </div>
 
-        {/* Languages Grid (Compact 7 or Full 14) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1">
+        {/* Languages Grid: Strict 2 columns on mobile, scaling cleanly on tablet/desktop */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 items-stretch">
           {displayedLanguages.map((lang) => {
             const isSelected = currentLanguage === lang.code;
             return (
@@ -197,104 +389,115 @@ export default function SettingsView({
                 key={lang.code}
                 type="button"
                 onClick={() => onSelectLanguage && onSelectLanguage(lang.code)}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all cursor-pointer relative ${
+                className={`h-full min-h-[92px] min-w-0 w-full flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all duration-200 active:scale-[0.98] cursor-pointer relative ${
                   isSelected
-                    ? "bg-emerald-50 border-emerald-500 text-emerald-950 font-bold shadow-xs ring-2 ring-emerald-300"
-                    : "bg-slate-50/70 border-slate-200/90 text-slate-700 hover:bg-slate-100 hover:border-slate-300 font-medium"
+                    ? "bg-emerald-50/90 border-emerald-500 text-emerald-950 font-bold shadow-xs ring-1 ring-emerald-400/60"
+                    : "bg-slate-50/70 border-slate-200/90 text-slate-700 hover:bg-slate-100/80 hover:border-slate-300 font-medium"
                 }`}
               >
                 {isSelected && (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 absolute top-1.5 right-1.5" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 absolute top-2 right-2 shrink-0" />
                 )}
-                <span className="text-base sm:text-lg font-bold">{lang.nativeName}</span>
-                <span className="text-[11px] text-slate-600 font-medium mt-0.5">{lang.name}</span>
-                <span className="text-[9px] text-slate-400 mt-0.5 truncate max-w-full px-1">{lang.region}</span>
+                <span className="text-base sm:text-lg font-bold leading-snug break-words max-w-full px-1">
+                  {lang.nativeName}
+                </span>
+                <span className="text-[11px] text-slate-600 font-medium mt-0.5 leading-tight break-words max-w-full">
+                  {lang.name}
+                </span>
+                <span className="text-[10px] text-slate-400 mt-0.5 leading-tight break-words max-w-full px-1">
+                  {lang.region}
+                </span>
               </button>
             );
           })}
         </div>
 
         {/* Show More / Show Less Toggle Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <span className="text-[11px] text-slate-500">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-100 min-w-0">
+          <span className="text-[11px] text-slate-500 break-words">
             {showAllLanguages
-              ? "Showing all 14 official Indian languages (सभी भाषाएं)"
-              : `Showing ${displayedLanguages.length} popular languages (${INDIAN_LANGUAGES.length - displayedLanguages.length} more available)`}
+              ? "Showing all 14 Indian languages"
+              : `Showing ${displayedLanguages.length} of ${INDIAN_LANGUAGES.length} languages`}
           </span>
           <button
             type="button"
             onClick={() => setShowAllLanguages(!showAllLanguages)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors shadow-2xs cursor-pointer self-start sm:self-auto"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer"
           >
             <span>
               {showAllLanguages
-                ? "Show Less (कम भाषाएं)"
-                : `Show More Languages (+${INDIAN_LANGUAGES.length - displayedLanguages.length} More)`}
+                ? "Show Less"
+                : `Show All ${INDIAN_LANGUAGES.length} Languages`}
             </span>
             {showAllLanguages ? (
-              <ChevronUp className="w-3.5 h-3.5" />
+              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
             )}
           </button>
         </div>
-      </div>
+      </section>
 
       {/* 2. Store Profile Form */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6">
-        <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
-          <Store className="w-5 h-5 text-emerald-600" />
-          <h3 className="text-sm font-bold text-slate-900">{t("storeProfile")}</h3>
+      <section className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6">
+        <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100 min-w-0">
+          <Store className="w-5 h-5 text-emerald-600 shrink-0" />
+          <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
+            {t("storeProfile")}
+          </h3>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+        <form onSubmit={handleSubmit} className="space-y-4 w-full min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Store Name (दुकान का नाम)
+                Store Name
               </label>
               <input
                 type="text"
                 required
                 value={formData.storeName}
                 onChange={(e) => setFormData({ ...formData, storeName: e.target.value })}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Shopkeeper / Owner Name (मालिक का नाम)
+                Owner Name
               </label>
               <input
                 type="text"
                 required
                 value={formData.ownerName}
                 onChange={(e) => setFormData({ ...formData, ownerName: e.target.value })}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Store Phone / WhatsApp (मोबाइल नंबर)
+                Store Phone / WhatsApp
               </label>
               <input
                 type="text"
+                inputMode="tel"
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Target Restock Coverage (स्टॉक कवरेज के दिन)
+                Target Restock Coverage
               </label>
               <select
                 value={formData.targetStockDays}
-                onChange={(e) => setFormData({ ...formData, targetStockDays: Number(e.target.value) })}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500 text-slate-700"
+                onChange={(e) =>
+                  setFormData({ ...formData, targetStockDays: Number(e.target.value) })
+                }
+                className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-700"
               >
                 <option value={7}>7 Days (Weekly Turnover)</option>
                 <option value={14}>14 Days (Recommended for Kirana)</option>
@@ -304,27 +507,27 @@ export default function SettingsView({
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Shop Address & Market (दुकान का पता)
+              Shop Address &amp; Market
             </label>
             <input
               type="text"
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+              className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
           {/* Owner Anti-Theft Security PIN */}
-          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          <div className="w-full min-w-0 p-3.5 sm:p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-amber-600" />
-                <span>Owner Security PIN (Edit / Void Sales Protection)</span>
+                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="break-words">Owner Security PIN</span>
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                Required before editing or voiding any bill so store employees cannot manipulate cash sales. Default is <code>1234</code>—change it to your secret 4-digit PIN.
+              <p className="text-[11px] text-slate-600 mt-0.5 break-words">
+                Required before editing or voiding any bill. Default is <code>1234</code> — change it to your secret PIN.
               </p>
             </div>
             <input
@@ -336,273 +539,402 @@ export default function SettingsView({
                 setFormData({ ...formData, ownerPin: e.target.value.replace(/[^0-9]/g, "") })
               }
               placeholder="4-digit PIN"
-              className="w-full sm:w-32 px-3 py-2 text-xs font-bold tracking-widest text-center bg-white border border-amber-300 rounded-xl focus:ring-2 focus:ring-amber-500 shrink-0"
+              className="w-full sm:w-32 px-3 py-2.5 text-sm sm:text-xs font-bold tracking-widest text-center bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
             />
           </div>
 
-          {/* Beat Quick Commerce: Free 500m Local Delivery (₹0 API Cost) */}
-          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Truck className="w-4 h-4 text-emerald-700" />
-                <div>
-                  <div className="text-xs font-bold text-slate-900">
-                    Free Local Delivery Offer (Beat Zepto &amp; Blinkit)
+          {/* Free Local Delivery Configuration */}
+          <div className="w-full min-w-0 p-3.5 sm:p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+            <div className="flex items-start sm:items-center justify-between gap-3 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Truck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 break-words">
+                    Free Local Delivery
                   </div>
-                  <div className="text-[11px] text-slate-600">
-                    ₹0 messaging cost — share via WhatsApp Status or counter QR
+                  <div className="text-[11px] text-slate-600 break-words">
+                    Offer free delivery to nearby customers with ₹0 messaging fee.
                   </div>
                 </div>
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 cursor-pointer shrink-0 pt-0.5 sm:pt-0">
                 <input
                   type="checkbox"
                   checked={Boolean(formData.freeDeliveryEnabled)}
                   onChange={(e) =>
                     setFormData({ ...formData, freeDeliveryEnabled: e.target.checked })
                   }
-                  className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                  className="w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
                 />
                 <span>Active</span>
               </label>
             </div>
 
             {formData.freeDeliveryEnabled && (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Delivery Radius (Meters)
-                    </label>
-                    <input
-                      type="number"
-                      min="100"
-                      max="5000"
-                      value={formData.freeDeliveryRadiusMeters}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          freeDeliveryRadiusMeters: Number(e.target.value) || 500,
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Minimum Order Amount (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formData.freeDeliveryMinAmount}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          freeDeliveryMinAmount: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Delivery Radius (Meters)
+                  </label>
+                  <input
+                    type="number"
+                    min="100"
+                    max="5000"
+                    value={formData.freeDeliveryRadiusMeters}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        freeDeliveryRadiusMeters: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
                 </div>
-
-                <div className="bg-white rounded-xl border border-emerald-200 p-3 space-y-2">
-                  <div className="text-[11px] font-bold text-slate-700">
-                    ₹0 Neighborhood Promo Message (Copy to WhatsApp Status / Colony Group):
-                  </div>
-                  <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                    {deliveryOfferText}
-                  </pre>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopyPromo}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
-                    >
-                      {copiedPromo ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Copied Offer!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy Offer Text</span>
-                        </>
-                      )}
-                    </button>
-                    <a
-                      href={`https://wa.me/?text=${encodeURIComponent(deliveryOfferText)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Share on WhatsApp (₹0)</span>
-                    </a>
-                  </div>
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Minimum Order Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.freeDeliveryMinAmount}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        freeDeliveryMinAmount: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full min-w-0 px-3 py-2.5 text-sm sm:text-xs bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
                 </div>
-
-                {/* Live 500m Customer QR Storefront Link */}
-                {storefrontUrl && (
-                  <div className="bg-white rounded-xl border border-blue-200 p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="space-y-2 flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                        <QrCode className="w-4 h-4 text-blue-600" />
-                        <span>Your 500m Customer Ordering Link &amp; Counter QR</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600">
-                        Neighbors scan this QR or open your link to browse live stock and send ₹200+ free delivery orders directly to your WhatsApp.
-                      </p>
-                      <div className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate text-slate-700">
-                        {storefrontUrl}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCopyLink}
-                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedLink ? "Copied Link!" : "Copy Store Link"}</span>
-                        </button>
-                        <a
-                          href={storefrontUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
-                        >
-                          <span>Preview Customer Store</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 bg-white p-2 rounded-xl border border-slate-200 text-center self-center sm:self-auto">
-                      <img
-                        src={qrImageUrl}
-                        alt="Store QR Code"
-                        className="w-28 h-28 rounded-lg"
-                      />
-                      <div className="text-[10px] font-bold text-slate-500 mt-1">
-                        Scan to Order (500m)
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
+              </div>
             )}
           </div>
 
-          <div className="flex items-center justify-between pt-2">
-            {saveSuccess && (
-              <span className="text-xs font-medium text-emerald-600 flex items-center gap-1">
-                <CheckCircle2 className="w-4 h-4" />
-                Settings saved successfully!
-              </span>
-            )}
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-2">
+            <div className="min-w-0">
+              {saveSuccess && (
+                <span className="text-xs font-medium text-emerald-700 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>Settings saved successfully!</span>
+                </span>
+              )}
+            </div>
             <button
               type="submit"
-              className="ml-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
             >
               Save Profile Settings
             </button>
           </div>
         </form>
-      </div>
+      </section>
 
-      {/* Data Management & Backup */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-          <ShieldCheck className="w-5 h-5 text-blue-600" />
-          <h3 className="text-sm font-bold text-slate-900">Local Data & Backup Controls</h3>
+      {/* 3. Promote Your Shop (Redesigned WhatsApp Sharing Card) */}
+      <section className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
+              <MessageSquare className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
+                Promote Your Shop
+              </h3>
+              <p className="text-xs text-slate-500 break-words">
+                Share your store with nearby customers.
+              </p>
+            </div>
+          </div>
         </div>
 
-        <p className="text-xs text-slate-500">
-          All your inventory and sales data is stored locally inside your browser's private storage. No paid cloud accounts or APIs required.
+        {/* Clean WhatsApp Message Preview (no raw long URL inside preview) */}
+        {isEditingPromo ? (
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600">
+                Customize WhatsApp Message
+              </span>
+              {isCustomEdited && (
+                <button
+                  type="button"
+                  onClick={() => setCustomPromoMessage(generatedPromoFull)}
+                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                >
+                  Reset to Default
+                </button>
+              )}
+            </div>
+            <textarea
+              rows={8}
+              value={customPromoMessage}
+              onChange={(e) => setCustomPromoMessage(e.target.value)}
+              className="w-full min-w-0 p-3 text-xs sm:text-[13px] leading-relaxed bg-slate-50 border border-emerald-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y"
+            />
+            <p className="text-[11px] text-slate-500 break-words">
+              Your full store link is included when copied or shared on WhatsApp.
+            </p>
+          </div>
+        ) : (
+          <div className="w-full min-w-0 rounded-2xl bg-[#f0fdf4] border border-emerald-200/80 p-4 space-y-1.5">
+            {isCustomEdited ? (
+              <div className="text-xs sm:text-[13px] text-slate-800 whitespace-pre-wrap break-words leading-relaxed">
+                {storefrontUrl
+                  ? customPromoMessage.split(storefrontUrl).map((part, idx, arr) => (
+                      <React.Fragment key={idx}>
+                        {part}
+                        {idx < arr.length - 1 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-700 font-semibold text-[11px] align-baseline">
+                            <Link2 className="w-3 h-3 shrink-0" />
+                            <span>Order Online</span>
+                          </span>
+                        )}
+                      </React.Fragment>
+                    ))
+                  : customPromoMessage}
+              </div>
+            ) : (
+              <div className="text-xs sm:text-[13px] text-slate-800 whitespace-pre-wrap break-words leading-relaxed">
+                {generatedPromoDisplay.split(STORE_LINK_TOKEN).map((part, idx, arr) => (
+                  <React.Fragment key={idx}>
+                    {part}
+                    {idx < arr.length - 1 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-700 font-semibold text-[11px] align-baseline">
+                        <Link2 className="w-3 h-3 shrink-0" />
+                        <span>Order Online</span>
+                      </span>
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Action Buttons: Prominent WhatsApp green + secondary outline */}
+        <div className="flex flex-col sm:flex-row gap-2.5 w-full min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsEditingPromo((prev) => !prev)}
+            className="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5 shrink-0" />
+            <span>{isEditingPromo ? "Done Editing" : "Edit Message"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyPromo}
+            className="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          >
+            {copiedPromo ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span>Copy Message</span>
+              </>
+            )}
+          </button>
+
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(activePromoFullText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full sm:flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-all"
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span>Share on WhatsApp</span>
+          </a>
+        </div>
+      </section>
+
+      {/* 4. Customer Ordering (Separate Responsive Card with Store Link & Centered QR) */}
+      <section className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
+        <div className="flex items-start gap-2.5 pb-3 border-b border-slate-100 min-w-0">
+          <div className="p-2 rounded-xl bg-blue-50 text-blue-600 shrink-0">
+            <QrCode className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
+              Customer Ordering
+            </h3>
+            <p className="text-xs text-slate-500 break-words">
+              Customers can scan or open your store link to order.
+            </p>
+          </div>
+        </div>
+
+        {storefrontUrl ? (
+          <div className="flex flex-col md:flex-row md:items-center gap-5 w-full min-w-0">
+            {/* Link preview + stacked buttons */}
+            <div className="flex-1 min-w-0 space-y-3">
+              <div className="w-full min-w-0 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden">
+                <Link2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span
+                  className="text-xs font-medium text-slate-700 truncate min-w-0 flex-1"
+                  title={storefrontUrl}
+                >
+                  {compactStoreLink}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 w-full min-w-0">
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-xs font-semibold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Link Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>Copy Store Link</span>
+                    </>
+                  )}
+                </button>
+
+                <a
+                  href={storefrontUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
+                >
+                  <span>Preview Customer Store</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              </div>
+            </div>
+
+            {/* Centered QR Code & Download Button */}
+            <div className="flex flex-col items-center justify-center gap-2.5 shrink-0 w-full md:w-auto pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+              <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-center">
+                <img
+                  src={qrImageUrl}
+                  alt="Customer Ordering QR Code"
+                  className="w-36 h-36 sm:w-32 sm:h-32 rounded-lg object-contain"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadQr}
+                disabled={downloadingQr}
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{downloadingQr ? "Downloading..." : "Download QR Code"}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 break-words">
+            Sign in to your store account to generate your unique customer ordering link and QR code.
+          </div>
+        )}
+      </section>
+
+      {/* 5. Data Management & Backup */}
+      <section className="w-full min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-slate-100 min-w-0">
+          <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
+          <h3 className="text-sm sm:text-base font-bold text-slate-900 break-words">
+            Local Data &amp; Backup Controls
+          </h3>
+        </div>
+
+        <p className="text-xs text-slate-500 break-words">
+          All your inventory and sales data is backed up safely. Export or restore a JSON snapshot anytime.
         </p>
 
         {importStatus && (
           <div
-            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
+            className={`p-3 rounded-xl text-xs flex items-center gap-2 break-words ${
               importStatus.success
                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                 : "bg-rose-50 text-rose-800 border border-rose-200"
             }`}
           >
-            {importStatus.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{importStatus.message}</span>
+            {importStatus.success ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span className="min-w-0 break-words">{importStatus.message}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-          {/* Export Backup JSON */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <button
+            type="button"
             onClick={handleExportBackup}
-            className="flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors"
+            className="w-full min-h-[42px] flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
           >
-            <Download className="w-4 h-4 text-slate-500" />
+            <Download className="w-4 h-4 text-slate-500 shrink-0" />
             <span>Export Backup File (JSON)</span>
           </button>
 
-          {/* Import Backup JSON */}
-          <label className="flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors cursor-pointer">
-            <Upload className="w-4 h-4 text-slate-500" />
+          <label className="w-full min-h-[42px] flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors cursor-pointer">
+            <Upload className="w-4 h-4 text-slate-500 shrink-0" />
             <span>Restore Backup File (JSON)</span>
             <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
           </label>
         </div>
-      </div>
+      </section>
 
-      {/* Danger Zone: Reset, Clear Data & Logout */}
-      <div className="bg-rose-50/40 rounded-2xl border border-rose-200 shadow-xs p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-rose-200/70">
-          <AlertTriangle className="w-5 h-5 text-rose-600" />
-          <div>
-            <h3 className="text-sm font-bold text-rose-950">Danger Zone</h3>
-            <p className="text-[11px] text-rose-700">
+      {/* 6. Danger Zone: Reset, Clear Data & Logout */}
+      <section className="w-full min-w-0 bg-rose-50/40 rounded-2xl border border-rose-200 shadow-xs p-4 sm:p-6 space-y-4">
+        <div className="flex items-start gap-2 pb-3 border-b border-rose-200/70 min-w-0">
+          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-rose-950 break-words">
+              Danger Zone
+            </h3>
+            <p className="text-[11px] text-rose-700 break-words">
               Reset sample inventory, wipe store records, or sign out to the landing page.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-            {/* Reset to Sample Data */}
+        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-2.5">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
             <button
               type="button"
               onClick={onResetSampleData}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4 text-amber-700" />
+              <RotateCcw className="w-4 h-4 text-amber-700 shrink-0" />
               <span>Reset to Realistic Sample Data</span>
             </button>
 
-            {/* Clear All Data */}
             <button
               type="button"
               onClick={onClearAllData}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-4 h-4 shrink-0" />
               <span>Clear All Data</span>
             </button>
           </div>
 
-          {/* Logout (Opens Landing Page directly) */}
           {onLogout && (
             <button
               type="button"
               onClick={onLogout}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 shrink-0" />
               <span>Log Out &amp; Go to Landing Page</span>
             </button>
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
