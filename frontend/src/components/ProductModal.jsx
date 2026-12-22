@@ -30,6 +30,12 @@ const CATEGORIES = [
   "Cleaning & Household",
   "Beverages",
   "Sweets & Chocolates",
+  "Sauces & Spreads",
+  "Health & Nutrition",
+  "Baby Care",
+  "Dry Fruits & Nuts",
+  "Pooja & Festive",
+  "Fruits & Vegetables",
   "Other",
 ];
 

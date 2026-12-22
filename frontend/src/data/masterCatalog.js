@@ -1187,6 +1187,55 @@ export const MASTER_CATALOG_SKUS = [
   { catalogSkuId: "cat-pril-liquid-425", barcode: "8901641011012", sku: "PRL-LM-425", name: "Pril Lime Dishwash Liquid (425ml)", brand: "Pril", category: "Cleaning & Household", unit: "Bottles", defaultCost: 92, defaultMrp: 109, shelfLifeDays: 730, isFastExpirable: false, regions: ["all"] },
   { catalogSkuId: "cat-scotch-brite-scrub", barcode: "8901361011016", sku: "SCB-SP-1", name: "Scotch-Brite Scrub Pad (Pack of 1)", brand: "Scotch-Brite", category: "Cleaning & Household", unit: "Pcs", defaultCost: 12, defaultMrp: 15, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
   { catalogSkuId: "cat-tata-salt-lite-1kg", barcode: "8901030011012", sku: "TATA-SL-1K", name: "Tata Salt Lite Low Sodium (1kg)", brand: "Tata", category: "Staples & Spices", unit: "Packets", defaultCost: 42, defaultMrp: 50, shelfLifeDays: 730, isFastExpirable: false, regions: ["all"] },
+
+  // --- Sweets & Chocolates ---
+  { catalogSkuId: "cat-cadbury-dm-55", barcode: "8901233021010", sku: "CDB-DM-55", name: "Cadbury Dairy Milk Chocolate (55g)", brand: "Cadbury", category: "Sweets & Chocolates", unit: "Pcs", defaultCost: 34, defaultMrp: 40, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-cadbury-5star-40", barcode: "8901233022017", sku: "CDB-5S-40", name: "Cadbury 5 Star Chocolate Bar (40g)", brand: "Cadbury", category: "Sweets & Chocolates", unit: "Pcs", defaultCost: 17, defaultMrp: 20, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-nestle-kitkat-38", barcode: "8901058861010", sku: "NST-KK-38", name: "Nestle KitKat 4 Finger Wafer Chocolate (38.5g)", brand: "KitKat", category: "Sweets & Chocolates", unit: "Pcs", defaultCost: 26, defaultMrp: 30, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-nestle-munch-32", barcode: "8901058862017", sku: "NST-MN-32", name: "Nestle Munch Maha Chocolate (32g)", brand: "Munch", category: "Sweets & Chocolates", unit: "Pcs", defaultCost: 17, defaultMrp: 20, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-cadbury-gems-23", barcode: "8901233023014", sku: "CDB-GM-23", name: "Cadbury Gems Sugar Coated Chocolate (23.7g)", brand: "Cadbury", category: "Sweets & Chocolates", unit: "Packets", defaultCost: 17, defaultMrp: 20, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-lotte-chocopie-6p", barcode: "8906020581014", sku: "LOT-CP-6P", name: "Lotte Choco Pie Pack of 6 (168g)", brand: "Lotte", category: "Sweets & Chocolates", unit: "Boxes", defaultCost: 78, defaultMrp: 95, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+
+  // --- Sauces, Jams & Spreads ---
+  { catalogSkuId: "cat-kissan-ketchup-950", barcode: "8901030701016", sku: "KSN-TK-950", name: "Kissan Fresh Tomato Ketchup Pouch (950g)", brand: "Kissan", category: "Sauces & Spreads", unit: "Pouches", defaultCost: 112, defaultMrp: 135, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-kissan-jam-500", barcode: "8901030702013", sku: "KSN-MJ-500", name: "Kissan Mixed Fruit Jam (500g)", brand: "Kissan", category: "Sauces & Spreads", unit: "Bottles", defaultCost: 148, defaultMrp: 175, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-maggi-hotsweet-500", barcode: "8901058871019", sku: "MGI-HS-500", name: "Maggi Hot & Sweet Tomato Chilli Sauce (500g)", brand: "Maggi", category: "Sauces & Spreads", unit: "Bottles", defaultCost: 108, defaultMrp: 129, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-sundrop-pb-462", barcode: "8901512511011", sku: "SND-PB-462", name: "Sundrop Creamy Peanut Butter (462g)", brand: "Sundrop", category: "Sauces & Spreads", unit: "Bottles", defaultCost: 175, defaultMrp: 210, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-veeba-mayo-250", barcode: "8906067021014", sku: "VBB-MY-250", name: "Veeba Eggless Classic Mayonnaise (250g)", brand: "Veeba", category: "Sauces & Spreads", unit: "Pouches", defaultCost: 72, defaultMrp: 89, shelfLifeDays: 240, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-nutella-350", barcode: "8000500310427", sku: "NTL-HS-350", name: "Nutella Hazelnut Chocolate Spread (350g)", brand: "Nutella", category: "Sauces & Spreads", unit: "Bottles", defaultCost: 340, defaultMrp: 399, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+
+  // --- Health & Nutrition ---
+  { catalogSkuId: "cat-horlicks-classic-500", barcode: "8901030711015", sku: "HRL-CM-500", name: "Horlicks Classic Malt Health Drink (500g)", brand: "Horlicks", category: "Health & Nutrition", unit: "Boxes", defaultCost: 235, defaultMrp: 275, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-bournvita-500", barcode: "8901233031019", sku: "BRN-CH-500", name: "Cadbury Bournvita Chocolate Health Drink (500g)", brand: "Bournvita", category: "Health & Nutrition", unit: "Boxes", defaultCost: 218, defaultMrp: 255, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-boost-500", barcode: "8901030712012", sku: "BST-CH-500", name: "Boost Energy & Nutrition Drink Refill (500g)", brand: "Boost", category: "Health & Nutrition", unit: "Packets", defaultCost: 210, defaultMrp: 249, shelfLifeDays: 365, isFastExpirable: false, regions: ["all", "south"] },
+  { catalogSkuId: "cat-dabur-honey-500", barcode: "8901207031012", sku: "DBR-HN-500", name: "Dabur 100% Pure Honey (500g)", brand: "Dabur", category: "Health & Nutrition", unit: "Bottles", defaultCost: 198, defaultMrp: 235, shelfLifeDays: 540, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-dabur-chyawan-500", barcode: "8901207032019", sku: "DBR-CY-500", name: "Dabur Chyawanprash Awaleha (500g)", brand: "Dabur", category: "Health & Nutrition", unit: "Bottles", defaultCost: 195, defaultMrp: 229, shelfLifeDays: 730, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-glucond-orange-500", barcode: "8901542011011", sku: "GLD-OR-500", name: "Glucon-D Tangy Orange Instant Energy (500g)", brand: "Glucon-D", category: "Health & Nutrition", unit: "Boxes", defaultCost: 158, defaultMrp: 185, shelfLifeDays: 540, isFastExpirable: false, regions: ["all"] },
+
+  // --- Baby Care ---
+  { catalogSkuId: "cat-pampers-m-20", barcode: "4987176011015", sku: "PMP-MD-20", name: "Pampers Active Baby Diaper Pants Medium (20 pcs)", brand: "Pampers", category: "Baby Care", unit: "Packets", defaultCost: 285, defaultMrp: 349, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-huggies-m-20", barcode: "8901029011010", sku: "HGG-MD-20", name: "Huggies Complete Comfort Diaper Pants M (20 pcs)", brand: "Huggies", category: "Baby Care", unit: "Packets", defaultCost: 265, defaultMrp: 325, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-cerelac-wheat-300", barcode: "8901058881018", sku: "CRL-WH-300", name: "Nestle Cerelac Wheat Apple Stage 1 (300g)", brand: "Cerelac", category: "Baby Care", unit: "Boxes", defaultCost: 242, defaultMrp: 285, shelfLifeDays: 365, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-johnsons-powder-200", barcode: "8901012011013", sku: "JNS-BP-200", name: "Johnson's Baby Powder (200g)", brand: "Johnson's", category: "Baby Care", unit: "Bottles", defaultCost: 155, defaultMrp: 185, shelfLifeDays: 730, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-himalaya-wipes-72", barcode: "8901138811011", sku: "HML-BW-72", name: "Himalaya Gentle Baby Wipes (72 pcs)", brand: "Himalaya", category: "Baby Care", unit: "Packets", defaultCost: 140, defaultMrp: 175, shelfLifeDays: 730, isFastExpirable: false, regions: ["all"] },
+
+  // --- Dry Fruits & Nuts ---
+  { catalogSkuId: "cat-happilo-almonds-200", barcode: "8906099641013", sku: "HPL-AL-200", name: "Happilo 100% Natural Californian Almonds (200g)", brand: "Happilo", category: "Dry Fruits & Nuts", unit: "Packets", defaultCost: 215, defaultMrp: 265, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-happilo-cashews-200", barcode: "8906099642010", sku: "HPL-CW-200", name: "Happilo Whole Cashews W320 (200g)", brand: "Happilo", category: "Dry Fruits & Nuts", unit: "Packets", defaultCost: 240, defaultMrp: 295, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-nutraj-raisins-250", barcode: "8904044501011", sku: "NTR-RS-250", name: "Nutraj Green Kishmish / Raisins (250g)", brand: "Nutraj", category: "Dry Fruits & Nuts", unit: "Packets", defaultCost: 118, defaultMrp: 145, shelfLifeDays: 270, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-farmley-makhana-100", barcode: "8906123101018", sku: "FRM-MK-100", name: "Farmley Peri Peri Roasted Makhana (100g)", brand: "Farmley", category: "Dry Fruits & Nuts", unit: "Packets", defaultCost: 138, defaultMrp: 175, shelfLifeDays: 180, isFastExpirable: false, regions: ["all"] },
+
+  // --- Pooja & Festive Needs ---
+  { catalogSkuId: "cat-cycle-threeinone-100", barcode: "8901751011012", sku: "CYC-31-100", name: "Cycle Three in One Agarbatti Incense Sticks (100g)", brand: "Cycle Pure", category: "Pooja & Festive", unit: "Boxes", defaultCost: 50, defaultMrp: 65, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-mangaldeep-sandal-100", barcode: "8901725011017", sku: "MGD-SN-100", name: "Mangaldeep Sandal Agarbatti Zip Pack (100g)", brand: "Mangaldeep", category: "Pooja & Festive", unit: "Packets", defaultCost: 48, defaultMrp: 60, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-zedblack-dhoop-30", barcode: "8906008651010", sku: "ZDB-DH-30", name: "Zed Black 3-in-1 Dhoop Cones (30 pcs)", brand: "Zed Black", category: "Pooja & Festive", unit: "Boxes", defaultCost: 34, defaultMrp: 45, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+  { catalogSkuId: "cat-pooja-camphor-50", barcode: "8906008652017", sku: "PJK-CM-50", name: "Pure Bhimseni Kapur / Camphor (50g)", brand: "Cycle Pure", category: "Pooja & Festive", unit: "Boxes", defaultCost: 62, defaultMrp: 80, shelfLifeDays: 1095, isFastExpirable: false, regions: ["all"] },
+
+  // --- Fresh Fruits & Vegetables (Common Kirana Essentials) ---
+  { catalogSkuId: "cat-fv-onion-1kg", barcode: "2000000000011", sku: "FV-ON-1K", name: "Fresh Onion / Pyaaz (1kg)", brand: "Fresh Local", category: "Fruits & Vegetables", unit: "Kg", defaultCost: 28, defaultMrp: 40, shelfLifeDays: 14, isFastExpirable: true, regions: ["all"] },
+  { catalogSkuId: "cat-fv-potato-1kg", barcode: "2000000000028", sku: "FV-PT-1K", name: "Fresh Potato / Aloo (1kg)", brand: "Fresh Local", category: "Fruits & Vegetables", unit: "Kg", defaultCost: 22, defaultMrp: 30, shelfLifeDays: 14, isFastExpirable: true, regions: ["all"] },
+  { catalogSkuId: "cat-fv-tomato-500g", barcode: "2000000000035", sku: "FV-TM-500", name: "Fresh Tomato / Tamatar (500g)", brand: "Fresh Local", category: "Fruits & Vegetables", unit: "Packets", defaultCost: 18, defaultMrp: 25, shelfLifeDays: 5, isFastExpirable: true, regions: ["all"] },
+  { catalogSkuId: "cat-fv-banana-1dz", barcode: "2000000000042", sku: "FV-BN-1D", name: "Fresh Robusta Banana / Kela (6 pcs)", brand: "Fresh Local", category: "Fruits & Vegetables", unit: "Pcs", defaultCost: 25, defaultMrp: 35, shelfLifeDays: 4, isFastExpirable: true, regions: ["all"] },
 ];
 
 // Fast O(1) barcode index for < 5ms local lookup
@@ -1195,7 +1244,7 @@ export const MASTER_CATALOG_BY_BARCODE = MASTER_CATALOG_SKUS.reduce((acc, sku) =
   return acc;
 }, {});
 
-export const FAST_EXPIRABLE_CATEGORIES = ["Dairy & Cold", "Bakery & Bread"];
+export const FAST_EXPIRABLE_CATEGORIES = ["Dairy & Cold", "Bakery & Bread", "Fruits & Vegetables"];
 
 export function isCategoryFastExpirable(category) {
   return FAST_EXPIRABLE_CATEGORIES.includes(category);
