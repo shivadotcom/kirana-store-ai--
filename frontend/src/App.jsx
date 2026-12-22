@@ -961,12 +961,223 @@ export default function App() {
     };
   }, [user?.uid]);
 
+  const syncDeliveredOrdersToCore = (ordersToSync = [], options = { showFeedback: true }) => {
+    const eligible = (ordersToSync || []).filter(
+      (o) =>
+        o &&
+        o.status === "delivered" &&
+        (!o.syncedToSales || !o.syncedToCrm || !o.syncedToInventory)
+    );
+    if (eligible.length === 0) {
+      if (options.showFeedback) {
+        showToast("All delivered orders are already synced to Sales & CRM!", "info");
+      }
+      return 0;
+    }
+
+    const existingSaleKeys = new Set(
+      sales.map((s) => `${s.orderId || s.billGroupId || ""}::${s.productId || s.productName || ""}`)
+    );
+    const newSalesEntries = [];
+    let updatedProducts = [...products];
+    const changedProductIds = new Set();
+    let updatedCustomers = [...customers];
+    const changedCustomerIds = new Set();
+    const orderPatches = [];
+
+    eligible.forEach((order) => {
+      const oid = order.orderId || order.id;
+      const unavailableKeys = new Set(
+        (order.unavailableItems || []).map((u) => u.id || u.name)
+      );
+      const deliveredItems = (order.items || []).filter(
+        (item) => !unavailableKeys.has(item.id || item.name)
+      );
+      const saleDate = (order.deliveredAt || order.orderedAt || new Date().toISOString()).split("T")[0];
+      const paymentMode =
+        String(order.paymentPref || "").toLowerCase().includes("upi")
+          ? "UPI / QR"
+          : String(order.paymentPref || "").toLowerCase().includes("khata")
+            ? "Khata"
+            : "Cash";
+
+      const normPhone = normalizePhone(order.customerPhone || "");
+      const custId = normPhone
+        ? `cust-${normPhone}`
+        : `cust-on-${String(order.customerName || "guest").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+      // 1. Sync to CRM (deduped by phone + syncedOrderIds)
+      let resolvedCustName = order.customerName || "Online Customer";
+      if (!order.syncedToCrm) {
+        const orderAmt = Number(order.grandTotal) || 0;
+        const existingIdx = updatedCustomers.findIndex(
+          (c) => (normPhone && normalizePhone(c.phone) === normPhone) || c.id === custId
+        );
+        if (existingIdx >= 0) {
+          const c = updatedCustomers[existingIdx];
+          const syncedIds = Array.isArray(c.syncedOrderIds) ? c.syncedOrderIds : [];
+          if (!syncedIds.includes(oid)) {
+            const nextSpend = (Number(c.totalSpend) || 0) + orderAmt;
+            const nextOrders = (Number(c.totalOrders) || 0) + 1;
+            const updatedCust = {
+              ...c,
+              name: c.name || resolvedCustName,
+              address: order.customerAddress || c.address || "",
+              totalSpend: nextSpend,
+              totalOrders: nextOrders,
+              rating: getTransactionRating({ totalSpend: nextSpend, totalOrders: nextOrders }),
+              khataBalance:
+                (Number(c.khataBalance) || 0) +
+                (paymentMode === "Khata" && order.paymentStatus !== "collected" ? orderAmt : 0),
+              lastVisit: saleDate,
+              syncedOrderIds: [...syncedIds, oid],
+            };
+            updatedCustomers[existingIdx] = updatedCust;
+            changedCustomerIds.add(updatedCust.id);
+            resolvedCustName = updatedCust.name;
+          }
+        } else {
+          const createdCust = {
+            id: custId,
+            name: resolvedCustName,
+            phone: normPhone || order.customerPhone || "",
+            address: order.customerAddress || "",
+            landmark: "",
+            notes: "Online Storefront Customer",
+            totalSpend: orderAmt,
+            totalOrders: 1,
+            rating: getTransactionRating({ totalSpend: orderAmt, totalOrders: 1 }),
+            khataBalance:
+              paymentMode === "Khata" && order.paymentStatus !== "collected" ? orderAmt : 0,
+            lastVisit: saleDate,
+            syncedOrderIds: [oid],
+          };
+          updatedCustomers = [createdCust, ...updatedCustomers];
+          changedCustomerIds.add(createdCust.id);
+        }
+      }
+
+      // 2. Sync to Sales Data & Demand Tracking
+      if (!order.syncedToSales) {
+        deliveredItems.forEach((item, idx) => {
+          const key = `${oid}::${item.id || item.name}`;
+          if (existingSaleKeys.has(key)) return;
+          existingSaleKeys.add(key);
+
+          const prodRef = updatedProducts.find((p) => p.id === item.id);
+          const qty = Number(item.qty) || 0;
+          const unitPrice = Number(item.sellingPrice) || 0;
+          newSalesEntries.push({
+            id: `sale-${oid}-${idx}`,
+            billGroupId: oid,
+            orderId: oid,
+            source: "online",
+            date: saleDate,
+            productId: item.id,
+            productName: item.name,
+            quantity: qty,
+            purchasePrice: Number(prodRef?.purchasePrice) || 0,
+            sellingPrice: unitPrice,
+            totalAmount: unitPrice * qty,
+            paymentMode,
+            customerId: custId,
+            customerName: resolvedCustName,
+            customerPhone: normPhone || order.customerPhone || "",
+          });
+        });
+      }
+
+      // 3. Deduct FEFO Inventory Stock
+      if (!order.syncedToInventory) {
+        deliveredItems.forEach((item) => {
+          updatedProducts = updatedProducts.map((p) => {
+            if (p.id === item.id) {
+              const fefoRes = deductStockFefo(p, Number(item.qty) || 0);
+              changedProductIds.add(p.id);
+              return fefoRes.updatedProduct;
+            }
+            return p;
+          });
+        });
+      }
+
+      orderPatches.push({
+        orderId: oid,
+        patch: {
+          syncedToSales: true,
+          syncedToCrm: true,
+          syncedToInventory: true,
+        },
+      });
+    });
+
+    if (newSalesEntries.length > 0) {
+      const nextSales = [...newSalesEntries, ...sales];
+      setSales(nextSales);
+      saveSales(nextSales);
+      if (user) syncBatchSales(user.uid, newSalesEntries).catch(console.error);
+    }
+
+    if (changedCustomerIds.size > 0) {
+      setCustomers(updatedCustomers);
+      saveCustomers(updatedCustomers);
+      if (user) {
+        changedCustomerIds.forEach((cid) => {
+          const obj = updatedCustomers.find((c) => c.id === cid);
+          if (obj) syncCustomer(user.uid, obj).catch(console.error);
+        });
+      }
+    }
+
+    if (changedProductIds.size > 0) {
+      setProducts(updatedProducts);
+      saveProducts(updatedProducts);
+      if (user) {
+        changedProductIds.forEach((pid) => {
+          const obj = updatedProducts.find((p) => p.id === pid);
+          if (obj) syncProduct(user.uid, obj).catch(console.error);
+        });
+        syncPublicStorefront(user.uid, profile, updatedProducts).catch(console.error);
+      }
+    }
+
+    if (orderPatches.length > 0) {
+      const patchMap = new Map(orderPatches.map((p) => [p.orderId, p.patch]));
+      setIncomingOrders((prev) =>
+        prev.map((o) => {
+          const oid = o.orderId || o.id;
+          const p = patchMap.get(oid);
+          if (p) {
+            const next = { ...o, ...p };
+            if (user?.uid) saveLocalDelivery(user.uid, next);
+            return next;
+          }
+          return o;
+        })
+      );
+      if (user?.uid) {
+        orderPatches.forEach(({ orderId: oid, patch }) => {
+          updateIncomingOrder(user.uid, oid, patch).catch(() => {});
+        });
+      }
+    }
+
+    if (options.showFeedback) {
+      showToast(
+        `Synced ${eligible.length} delivered order${eligible.length === 1 ? "" : "s"} to Sales, CRM & Stock!`
+      );
+    }
+    return eligible.length;
+  };
+
   const handleUpdateIncomingOrder = (orderId, patch) => {
     if (!user?.uid || !orderId) return;
+    let updatedOrderObj = null;
     setIncomingOrders((prev) =>
       prev.map((o) => {
         if ((o.orderId || o.id) === orderId) {
           const updated = { ...o, ...patch };
+          updatedOrderObj = updated;
           saveLocalDelivery(user.uid, updated);
           return updated;
         }
@@ -974,8 +1185,11 @@ export default function App() {
       })
     );
     updateIncomingOrder(user.uid, orderId, patch).catch(() => {});
-    if (patch.status === "delivered") {
-      showToast(`Order #${orderId} marked Delivered!`);
+
+    // Auto-sync delivered orders directly to Sales, CRM & FEFO Inventory!
+    if (patch.status === "delivered" && updatedOrderObj) {
+      syncDeliveredOrdersToCore([updatedOrderObj], { showFeedback: false });
+      showToast(`Order #${orderId} delivered & synced to Sales, CRM & Stock!`);
     } else if (patch.paymentStatus === "collected") {
       showToast(`Payment marked Collected for #${orderId}!`);
     } else if (patch.status) {
@@ -1294,6 +1508,7 @@ export default function App() {
               orders={incomingOrders}
               profile={profile}
               onUpdateOrder={handleUpdateIncomingOrder}
+              onSyncDeliveredOrders={() => syncDeliveredOrdersToCore(incomingOrders, { showFeedback: true })}
               onOpenSettings={() => setActiveTab("settings")}
               cloudSyncError={deliveriesSyncError}
             />
