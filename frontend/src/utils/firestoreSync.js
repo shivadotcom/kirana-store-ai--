@@ -225,6 +225,10 @@ export async function syncPublicStorefront(uid, profile, products = []) {
     smallOrderHandlingFee: Number(profile?.smallOrderHandlingFee ?? 5),
     storeLat: profile?.storeLat !== undefined && profile?.storeLat !== "" ? Number(profile.storeLat) : null,
     storeLng: profile?.storeLng !== undefined && profile?.storeLng !== "" ? Number(profile.storeLng) : null,
+    hideOutOfStockOnline: Boolean(profile?.hideOutOfStockOnline),
+    storeClosedEnabled: Boolean(profile?.storeClosedEnabled),
+    storeClosedMessage: String(profile?.storeClosedMessage || "").trim(),
+    storeReopenNote: String(profile?.storeReopenNote || "").trim(),
     items: publicItems,
     updatedAt: new Date().toISOString(),
   });

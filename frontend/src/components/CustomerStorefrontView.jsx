@@ -21,6 +21,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ShoppingBag,
+  Bell,
+  PauseCircle,
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { customerAuth } from "../firebase";
@@ -40,6 +42,7 @@ import CustomerProfileModal from "./CustomerProfileModal";
 
 const CUSTOMER_STORAGE_KEY = "kiranastock_customer_profile_v1";
 const CUSTOMER_ORDERS_KEY = "kiranastock_customer_orders_v1";
+const RESTOCK_ALERTS_KEY = "kiranastock_restock_alerts_v1";
 const SMALL_ORDER_DELIVERY_FEE = 30;
 const SMALL_ORDER_HANDLING_FEE = 5;
 
@@ -114,6 +117,15 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [locatingCustomer, setLocatingCustomer] = useState(false);
   const [locationNote, setLocationNote] = useState("");
   const [lastPlacedOrderId, setLastPlacedOrderId] = useState("");
+  const [pickupMode, setPickupMode] = useState(false);
+  const [notifyAlerts, setNotifyAlerts] = useState(() => {
+    try {
+      const raw = localStorage.getItem(RESTOCK_ALERTS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Checkout sheet state
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -330,9 +342,36 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     return ["All", ...Array.from(set)];
   }, [items]);
 
+  const hideOutOfStockOnline = Boolean(store?.hideOutOfStockOnline);
+  const storeClosedEnabled = Boolean(store?.storeClosedEnabled);
+  const storeClosedMessage = store?.storeClosedMessage || "Shop is temporarily closed for deliveries.";
+  const storeReopenNote = store?.storeReopenNote || "";
+
+  const handleToggleNotify = (item) => {
+    setNotifyAlerts((prev) => {
+      const next = { ...prev, [item.id]: true };
+      try {
+        localStorage.setItem(RESTOCK_ALERTS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const buildRestockAlertWhatsAppUrl = (item) => {
+    const cleanPhone = String(store?.phone || "").replace(/[^0-9]/g, "");
+    const intl = cleanPhone ? (cleanPhone.startsWith("91") ? cleanPhone : `91${cleanPhone}`) : "";
+    const msg = `Hi *${store?.storeName || "Kirana Store"}*, please notify me when *${item.name}* is back in stock. Thanks!`;
+    return intl
+      ? `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
+      if (hideOutOfStockOnline && !item.inStock) {
+        return false;
+      }
       if (selectedCategory !== "All" && (item.category || "General") !== selectedCategory) {
         return false;
       }
@@ -345,7 +384,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       }
       return true;
     });
-  }, [items, selectedCategory, search]);
+  }, [items, selectedCategory, search, hideOutOfStockOnline]);
 
   const cartItems = useMemo(() => {
     return items
@@ -380,7 +419,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
 
   const outsideDeliveryZone = distanceMeters !== null && distanceMeters > freeRadius;
 
-  const needsSmallOrderFee = cartCount > 0 && cartSubtotal < freeMin;
+  const needsSmallOrderFee = !pickupMode && cartCount > 0 && cartSubtotal < freeMin;
   const deliveryFee = needsSmallOrderFee ? smallOrderDeliveryFee : 0;
   const handlingFee = needsSmallOrderFee ? smallOrderHandlingFee : 0;
   const totalExtraFee = deliveryFee + handlingFee;
@@ -468,7 +507,9 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
       ``,
       unlockedFreeDelivery
         ? `🚚 *Delivery:* FREE ${freeRadius}m Delivery (₹0 extra charge)`
-        : `🚚 *Delivery:* Local Delivery (below ₹${freeMin} fee applied)`,
+        : pickupMode
+          ? `🏪 *Order Type:* Store Pickup (₹0 delivery fee)`
+          : `🚚 *Delivery:* Local Delivery (below ₹${freeMin} fee applied)`,
       distanceMeters !== null
         ? `📏 *Distance from Store:* ${formatDistance(distanceMeters)}${outsideDeliveryZone ? " (Outside Zone)" : ""}`
         : "",
@@ -646,8 +687,21 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
             </div>
           </div>
 
+          {/* Shop Closed / Vacation Mode Banner */}
+          {storeClosedEnabled && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 px-3 py-2.5 flex items-start gap-2 text-[11px] sm:text-xs">
+              <PauseCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="min-w-0 leading-snug">
+                <div className="font-bold">{storeClosedMessage}</div>
+                {storeReopenNote && (
+                  <div className="text-amber-800 font-medium mt-0.5">{storeReopenNote}</div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Free 500m Delivery Banner */}
-          {freeDeliveryEnabled && (
+          {freeDeliveryEnabled && !storeClosedEnabled && (
             <div className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
               <div className="flex items-center gap-2 font-bold min-w-0 leading-snug">
                 <Truck className="w-4 h-4 shrink-0" />
@@ -789,7 +843,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                         )}
                       </div>
 
-                      {item.inStock && (
+                      {item.inStock ? (
                         <div className="shrink-0">
                           {qty === 0 ? (
                             <button
@@ -819,6 +873,29 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          {notifyAlerts[item.id] ? (
+                            <a
+                              href={buildRestockAlertWhatsAppUrl(item)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[34px] px-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"
+                            >
+                              <Check className="w-3 h-3 shrink-0" />
+                              <span>Alert Set • Ask</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleNotify(item)}
+                              className="min-h-[34px] px-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Bell className="w-3 h-3 shrink-0" />
+                              <span>Notify Me</span>
+                            </button>
                           )}
                         </div>
                       )}
@@ -1076,13 +1153,28 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                   </div>
                   {distanceMeters !== null && (
                     <div
-                      className={`text-[11px] font-bold ${
-                        outsideDeliveryZone ? "text-rose-700" : "text-emerald-700"
+                      className={`p-2 rounded-lg text-[11px] font-bold space-y-1.5 ${
+                        outsideDeliveryZone
+                          ? "bg-rose-50 border border-rose-200 text-rose-800"
+                          : "bg-emerald-50 border border-emerald-200 text-emerald-800"
                       }`}
                     >
-                      {outsideDeliveryZone
-                        ? `⚠️ ${formatDistance(distanceMeters)} away — outside ${freeRadius}m delivery zone (pickup / call shop)`
-                        : `✅ ${formatDistance(distanceMeters)} from store — inside ${freeRadius}m delivery zone`}
+                      <div>
+                        {outsideDeliveryZone
+                          ? `⚠️ Non-Serviceable Area: ${formatDistance(distanceMeters)} away (we deliver within ${freeRadius}m).`
+                          : `✅ ${formatDistance(distanceMeters)} from store — inside ${freeRadius}m delivery zone`}
+                      </div>
+                      {outsideDeliveryZone && (
+                        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pickupMode}
+                            onChange={(e) => setPickupMode(e.target.checked)}
+                            className="rounded border-rose-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span>Switch to Store Pickup instead (₹0 delivery fee)</span>
+                        </label>
+                      )}
                     </div>
                   )}
                   {locationNote && (
