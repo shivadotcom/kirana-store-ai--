@@ -45,6 +45,19 @@ service cloud.firestore {
         allow list: if false;
         allow create, update, delete: if isOwner(uid);
       }
+
+      // Daily sequential Order ID counter (e.g., ON_261222 -> { seq: 1, 2, 3... }).
+      // Allows strictly monotonic +1 increments only (cannot reset or go backwards).
+      match /counters/{counterId} {
+        allow get: if true;
+        allow list: if false;
+        allow create: if request.resource.data.seq is int
+          && request.resource.data.seq == 1;
+        allow update: if request.resource.data.seq is int
+          && resource.data.seq is int
+          && request.resource.data.seq == resource.data.seq + 1;
+        allow delete: if false;
+      }
     }
 
     // Shared SaaS Master Product Photo Catalog (upload once, benefit every future store).

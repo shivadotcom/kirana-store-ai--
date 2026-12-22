@@ -6,10 +6,36 @@
 // - Post-delivery complaint / support WhatsApp link
 
 export const LOCAL_DELIVERIES_KEY = "kiranastock_incoming_orders_v1";
+export const LOCAL_COUNTERS_KEY = "kiranastock_order_seq_v1";
 
-export function generateOrderId() {
-  const num = Math.floor(100000 + Math.random() * 900000);
-  return `KS-${num}`;
+export function getDateStampYYMMDD(date = new Date()) {
+  const yy = String(date.getFullYear()).slice(-2);
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yy}${mm}${dd}`;
+}
+
+export function formatSequentialId(prefix = "ON", dateStamp = getDateStampYYMMDD(), seq = 1) {
+  return `${prefix}-${dateStamp}-${String(seq).padStart(3, "0")}`;
+}
+
+export function getNextLocalSequence(storeId = "local", prefix = "ON") {
+  const dateStamp = getDateStampYYMMDD();
+  const key = `${storeId}_${prefix}_${dateStamp}`;
+  try {
+    const raw = localStorage.getItem(LOCAL_COUNTERS_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    const next = (Number(all[key]) || 0) + 1;
+    all[key] = next;
+    localStorage.setItem(LOCAL_COUNTERS_KEY, JSON.stringify(all));
+    return formatSequentialId(prefix, dateStamp, next);
+  } catch {
+    return formatSequentialId(prefix, dateStamp, 1);
+  }
+}
+
+export function generateOrderId(storeId = "local", prefix = "ON") {
+  return getNextLocalSequence(storeId, prefix);
 }
 
 export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {

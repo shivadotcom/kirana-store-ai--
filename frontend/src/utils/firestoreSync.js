@@ -12,8 +12,14 @@ import {
   onSnapshot,
   query,
   orderBy,
+  runTransaction,
 } from "firebase/firestore";
 import { db } from "../firebase";
+import {
+  getDateStampYYMMDD,
+  formatSequentialId,
+  getNextLocalSequence,
+} from "./deliveryHelper";
 
 function getDefaultNewStoreProfile(user) {
   const displayName = user?.displayName || "";
@@ -239,6 +245,27 @@ export async function loadPublicStorefront(storeId) {
   const snap = await getDoc(doc(db, "publicStores", storeId));
   if (!snap.exists()) return null;
   return snap.data();
+}
+
+// Allocate a strictly sequential, audit-proof daily Order ID (e.g., ON-261222-001, POS-261222-001)
+// using an atomic Firestore transaction (monotonic +1 only). Falls back to local sequential counter.
+export async function allocateSequentialOrderId(storeId, prefix = "ON") {
+  if (!storeId) return getNextLocalSequence("local", prefix);
+  const dateStamp = getDateStampYYMMDD();
+  const counterId = `${prefix}_${dateStamp}`;
+  const counterRef = doc(db, "publicStores", storeId, "counters", counterId);
+
+  try {
+    const seq = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(counterRef);
+      const next = snap.exists() ? (Number(snap.data()?.seq) || 0) + 1 : 1;
+      tx.set(counterRef, { seq, updatedAt: new Date().toISOString() });
+      return next;
+    });
+    return formatSequentialId(prefix, dateStamp, seq);
+  } catch {
+    return getNextLocalSequence(storeId, prefix);
+  }
 }
 
 // Submit an incoming storefront order into publicStores/{storeId}/incomingOrders/{orderId}

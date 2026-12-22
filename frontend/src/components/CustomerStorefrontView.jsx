@@ -26,7 +26,12 @@ import {
 } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { customerAuth } from "../firebase";
-import { loadPublicStorefront, submitIncomingOrder, fetchOrderStatus } from "../utils/firestoreSync";
+import {
+  loadPublicStorefront,
+  submitIncomingOrder,
+  fetchOrderStatus,
+  allocateSequentialOrderId,
+} from "../utils/firestoreSync";
 import { formatINR } from "../utils/calculator";
 import {
   generateOrderId,
@@ -218,7 +223,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
           }
 
           // Cross-device check via non-PII public orderStatus/{orderId} mirror
-          if (oid && String(oid).startsWith("KS-")) {
+          if (oid && (String(oid).startsWith("KS-") || String(oid).startsWith("ON-"))) {
             try {
               const cloudStatus = await fetchOrderStatus(storeId, oid);
               if (cloudStatus) {
@@ -541,7 +546,7 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   };
 
   const handleCopyOrder = async () => {
-    const order = recordOrderSnapshot();
+    const order = await recordOrderSnapshot();
     try {
       await navigator.clipboard.writeText(buildOrderMessage(order?.orderId || ""));
       setCopiedOrder(true);
@@ -549,9 +554,9 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
     } catch (_) {}
   };
 
-  const recordOrderSnapshot = () => {
+  const recordOrderSnapshot = async () => {
     if (store?.storeClosedEnabled || cartItems.length === 0) return null;
-    const orderId = generateOrderId();
+    const orderId = await allocateSequentialOrderId(storeId, "ON");
     const orderedAt = new Date().toISOString();
     const dueAt = new Date(Date.now() + deliveryTimeMinutes * 60000).toISOString();
 
