@@ -338,18 +338,30 @@ export default function DeliveriesView({
                   </div>
 
                   <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
-                    <div className="text-base font-black text-emerald-700">
-                      {formatINR(order.grandTotal)}
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        isPaid
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-800"
+                    <div
+                      className={`text-base font-black ${
+                        order.status === "cancelled"
+                          ? "text-slate-400 line-through"
+                          : "text-emerald-700"
                       }`}
                     >
-                      {isPaid ? "Payment Collected ✓" : `Payment Pending (${order.paymentPref || "COD"})`}
-                    </span>
+                      {formatINR(order.grandTotal)}
+                    </div>
+                    {order.status === "cancelled" ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                        {isPaid ? "Refund Needed" : "No Payment Due"}
+                      </span>
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isPaid
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {isPaid ? "Payment Collected ✓" : `Payment Pending (${order.paymentPref || "COD"})`}
+                      </span>
+                    )}
                   </div>
                 </div>
 
