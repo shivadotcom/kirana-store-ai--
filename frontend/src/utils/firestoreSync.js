@@ -287,6 +287,13 @@ export async function updateIncomingOrder(uid, orderId, patch) {
     "cancelReason",
     "cancelledBy",
     "cancelNote",
+    "isPartial",
+    "unavailableItems",
+    "originalGrandTotal",
+    "subtotal",
+    "deliveryFee",
+    "handlingFee",
+    "grandTotal",
   ].forEach((k) => {
     if (patch[k] !== undefined) statusMirror[k] = patch[k];
   });

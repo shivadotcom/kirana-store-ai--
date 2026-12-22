@@ -282,6 +282,11 @@ export default function CustomerProfileModal({
                                 Paid ✓
                               </span>
                             )}
+                            {order.isPartial && (order.unavailableItems || []).length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                                Partial ({order.unavailableItems.length} OOS)
+                              </span>
+                            )}
                           </div>
                           {dateLabel && (
                             <div className="text-[10px] text-slate-500 flex items-center flex-wrap gap-1 mt-0.5">
@@ -299,6 +304,11 @@ export default function CustomerProfileModal({
                         </div>
                         <div className="text-right shrink-0">
                           <div className="text-sm font-black text-emerald-700">
+                            {order.isPartial && order.originalGrandTotal > order.grandTotal && (
+                              <span className="text-[10px] font-semibold text-slate-400 line-through mr-1">
+                                {formatINR(order.originalGrandTotal)}
+                              </span>
+                            )}
                             {formatINR(order.grandTotal)}
                           </div>
                           <div className="text-[10px] text-slate-500">
@@ -322,16 +332,27 @@ export default function CustomerProfileModal({
                       )}
 
                       <div className="text-[11px] text-slate-700 space-y-0.5 border-t border-slate-200/70 pt-2">
-                        {(order.items || []).map((item, idx) => (
-                          <div key={idx} className="flex items-center justify-between gap-2">
-                            <span className="truncate">
-                              {item.name} × {item.qty}
-                            </span>
-                            <span className="font-semibold shrink-0">
-                              {formatINR(item.sellingPrice * item.qty)}
-                            </span>
-                          </div>
-                        ))}
+                        {(order.items || []).map((item, idx) => {
+                          const isOos = (order.unavailableItems || []).some(
+                            (u) => (u.id || u.name) === (item.id || item.name)
+                          );
+                          return (
+                            <div
+                              key={idx}
+                              className={`flex items-center justify-between gap-2 ${
+                                isOos ? "line-through text-rose-500" : ""
+                              }`}
+                            >
+                              <span className="truncate">
+                                {item.name} × {item.qty}
+                                {isOos ? " (OOS)" : ""}
+                              </span>
+                              <span className="font-semibold shrink-0">
+                                {formatINR(item.sellingPrice * item.qty)}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

@@ -76,6 +76,8 @@ export default function DeliveriesView({
   const [cancelSide, setCancelSide] = useState("shop"); // 'shop' | 'customer'
   const [cancelReason, setCancelReason] = useState("");
   const [cancelNote, setCancelNote] = useState("");
+  const [partialTargetOrder, setPartialTargetOrder] = useState(null);
+  const [oosIds, setOosIds] = useState({}); // { itemKey: true }
 
   // Tick every 30s so active SLA countdowns stay accurate
   useEffect(() => {
@@ -151,6 +153,85 @@ export default function DeliveriesView({
       patch.deliveredAt = new Date().toISOString();
     }
     onUpdateOrder(order.orderId || order.id, patch);
+  };
+
+  const handleOpenPartialModal = (order) => {
+    const preset = {};
+    (order.unavailableItems || []).forEach((u) => {
+      preset[u.id || u.name] = true;
+    });
+    setOosIds(preset);
+    setPartialTargetOrder(order);
+  };
+
+  const handleConfirmPartialOrder = () => {
+    if (!partialTargetOrder) return;
+    const allItems = partialTargetOrder.items || [];
+    const available = allItems.filter((item) => !oosIds[item.id || item.name]);
+    const unavailable = allItems.filter((item) => oosIds[item.id || item.name]);
+
+    if (available.length === 0) {
+      // Every item marked OOS -> redirect straight to Cancel Full Order
+      const target = partialTargetOrder;
+      setPartialTargetOrder(null);
+      setCancelTargetOrder(target);
+      setCancelSide("shop");
+      setCancelReason("Item out of stock");
+      setCancelNote("All ordered items are currently out of stock.");
+      return;
+    }
+
+    const newSubtotal = available.reduce(
+      (sum, i) => sum + (Number(i.sellingPrice) || 0) * (Number(i.qty) || 0),
+      0
+    );
+    const keepFree =
+      newSubtotal >= Number(profile?.freeDeliveryMinAmount ?? 200) ||
+      Number(partialTargetOrder.deliveryFee) === 0;
+    const newDeliveryFee = keepFree ? 0 : Number(partialTargetOrder.deliveryFee || 0);
+    const newHandlingFee = keepFree ? 0 : Number(partialTargetOrder.handlingFee || 0);
+    const newGrandTotal = newSubtotal + newDeliveryFee + newHandlingFee;
+
+    onUpdateOrder(partialTargetOrder.orderId || partialTargetOrder.id, {
+      status: partialTargetOrder.status === "new" ? "packing" : partialTargetOrder.status,
+      isPartial: unavailable.length > 0,
+      unavailableItems: unavailable,
+      originalGrandTotal:
+        partialTargetOrder.originalGrandTotal ?? partialTargetOrder.grandTotal,
+      subtotal: newSubtotal,
+      deliveryFee: newDeliveryFee,
+      handlingFee: newHandlingFee,
+      grandTotal: newGrandTotal,
+    });
+    setPartialTargetOrder(null);
+  };
+
+  const buildPartialWhatsAppUrl = (order) => {
+    const cleanPhone = String(order.customerPhone || "").replace(/[^0-9]/g, "");
+    const intl = cleanPhone
+      ? cleanPhone.startsWith("91")
+        ? cleanPhone
+        : `91${cleanPhone}`
+      : "";
+    const unavailable = order.unavailableItems || [];
+    const unavailableKeys = new Set(unavailable.map((u) => u.id || u.name));
+    const available = (order.items || []).filter((i) => !unavailableKeys.has(i.id || i.name));
+
+    const msg = [
+      `⚠️ *Update on Order #${order.orderId || order.id}*`,
+      `Hi ${order.customerName || ""}, these items are currently *Out of Stock*:`,
+      ...unavailable.map((i) => `❌ ${i.name} × ${i.qty} (${formatINR(i.sellingPrice * i.qty)})`),
+      ``,
+      `✅ *Available Items (${available.length}):*`,
+      ...available.map((i) => `• ${i.name} × ${i.qty} = ${formatINR(i.sellingPrice * i.qty)}`),
+      ``,
+      `*Updated Total: ${formatINR(order.grandTotal)}* (was ${formatINR(order.originalGrandTotal || order.grandTotal)})`,
+      `Should we deliver the available items or cancel the full order? Reply *YES* to deliver.`,
+    ].join("\n");
+
+    return intl
+      ? `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
   };
 
   const handleConfirmCancel = (e) => {
@@ -345,6 +426,11 @@ export default function DeliveriesView({
                           : "text-emerald-700"
                       }`}
                     >
+                      {order.isPartial && order.originalGrandTotal > order.grandTotal && (
+                        <span className="text-xs font-semibold text-slate-400 line-through mr-1.5">
+                          {formatINR(order.originalGrandTotal)}
+                        </span>
+                      )}
                       {formatINR(order.grandTotal)}
                     </div>
                     {order.status === "cancelled" ? (
@@ -433,16 +519,32 @@ export default function DeliveriesView({
 
                   {/* Items Summary */}
                   <div className="bg-slate-50 rounded-xl border border-slate-200/80 p-2.5 space-y-1 text-[11px]">
-                    {(order.items || []).map((item, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-2">
-                        <span className="truncate text-slate-700">
-                          {item.name} × {item.qty}
-                        </span>
-                        <span className="font-semibold text-slate-900 shrink-0">
-                          {formatINR(item.sellingPrice * item.qty)}
-                        </span>
+                    {order.isPartial && (order.unavailableItems || []).length > 0 && (
+                      <div className="mb-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold inline-block">
+                        Partial Order • {order.unavailableItems.length} item(s) OOS
                       </div>
-                    ))}
+                    )}
+                    {(order.items || []).map((item, idx) => {
+                      const isOos = (order.unavailableItems || []).some(
+                        (u) => (u.id || u.name) === (item.id || item.name)
+                      );
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex items-center justify-between gap-2 ${
+                            isOos ? "line-through text-rose-500" : "text-slate-700"
+                          }`}
+                        >
+                          <span className="truncate">
+                            {item.name} × {item.qty}
+                            {isOos ? " (OOS)" : ""}
+                          </span>
+                          <span className={`font-semibold shrink-0 ${isOos ? "text-rose-500" : "text-slate-900"}`}>
+                            {formatINR(item.sellingPrice * item.qty)}
+                          </span>
+                        </div>
+                      );
+                    })}
                     <div className="pt-1 mt-1 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
                       <span>
                         Subtotal {formatINR(order.subtotal || order.grandTotal)} • Delivery{" "}
@@ -515,6 +617,28 @@ export default function DeliveriesView({
                     {order.status !== "delivered" && (
                       <button
                         type="button"
+                        onClick={() => handleOpenPartialModal(order)}
+                        className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer"
+                      >
+                        {order.isPartial ? "Edit OOS Items" : "Mark OOS / Partial"}
+                      </button>
+                    )}
+
+                    {order.isPartial && order.status !== "delivered" && (
+                      <a
+                        href={buildPartialWhatsAppUrl(order)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Ask Customer</span>
+                      </a>
+                    )}
+
+                    {order.status !== "delivered" && (
+                      <button
+                        type="button"
                         onClick={() => handleStatusChange(order, "cancelled")}
                         className="ml-auto px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
                       >
@@ -529,6 +653,126 @@ export default function DeliveriesView({
           })}
         </div>
       )}
+
+      {/* Partial Order / Mark OOS Items Modal */}
+      {partialTargetOrder && (() => {
+        const allItems = partialTargetOrder.items || [];
+        const available = allItems.filter((i) => !oosIds[i.id || i.name]);
+        const unavailable = allItems.filter((i) => oosIds[i.id || i.name]);
+        const newSubtotal = available.reduce(
+          (sum, i) => sum + (Number(i.sellingPrice) || 0) * (Number(i.qty) || 0),
+          0
+        );
+        const origTotal = Number(
+          partialTargetOrder.originalGrandTotal ?? partialTargetOrder.grandTotal
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
+            <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="p-4 sm:p-5 bg-amber-600 text-white flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold truncate">
+                    Partial Order • #{partialTargetOrder.orderId || partialTargetOrder.id}
+                  </h3>
+                  <p className="text-[11px] text-amber-100">
+                    Tap any out-of-stock item to remove it &amp; recalculate the bill.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPartialTargetOrder(null)}
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3 overflow-y-auto text-xs">
+                <div className="space-y-1.5">
+                  {allItems.map((item) => {
+                    const key = item.id || item.name;
+                    const markedOos = Boolean(oosIds[key]);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          setOosIds((prev) => ({ ...prev, [key]: !prev[key] }))
+                        }
+                        className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                          markedOos
+                            ? "bg-rose-50 border-rose-300 text-rose-800"
+                            : "bg-emerald-50/60 border-emerald-200 text-slate-900"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className={`font-semibold truncate ${markedOos ? "line-through" : ""}`}>
+                            {item.name} × {item.qty}
+                          </div>
+                          <div className="text-[10px] font-bold mt-0.5">
+                            {markedOos ? "Marked OUT OF STOCK" : "In Stock — Will Deliver"}
+                          </div>
+                        </div>
+                        <span className="font-bold shrink-0">
+                          {formatINR(item.sellingPrice * item.qty)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Recalculated Bill */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex justify-between text-slate-500">
+                    <span>Original Order Total</span>
+                    <span className="line-through">{formatINR(origTotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-rose-600 font-semibold">
+                    <span>Removed ({unavailable.length} OOS item{unavailable.length === 1 ? "" : "s"})</span>
+                    <span>
+                      -{" "}
+                      {formatINR(
+                        unavailable.reduce((s, i) => s + i.sellingPrice * i.qty, 0)
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-black text-sm pt-1 border-t border-slate-200 text-emerald-700">
+                    <span>Updated Bill ({available.length} available)</span>
+                    <span>{formatINR(newSubtotal)}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = partialTargetOrder;
+                      setPartialTargetOrder(null);
+                      setCancelTargetOrder(target);
+                      setCancelSide("shop");
+                      setCancelReason("Item out of stock");
+                      setCancelNote("");
+                    }}
+                    className="sm:flex-1 min-h-[42px] px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer"
+                  >
+                    Cancel Full Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmPartialOrder}
+                    className="sm:flex-1 min-h-[42px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer"
+                  >
+                    {available.length === 0
+                      ? "Cancel Full Order"
+                      : `Deliver ${available.length} Items`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Cancel Order Reason Modal */}
       {cancelTargetOrder && (

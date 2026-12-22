@@ -207,6 +207,13 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
               cancelReason: localMatch.cancelReason ?? latest.cancelReason,
               cancelledBy: localMatch.cancelledBy ?? latest.cancelledBy,
               cancelNote: localMatch.cancelNote ?? latest.cancelNote,
+              isPartial: localMatch.isPartial ?? latest.isPartial,
+              unavailableItems: localMatch.unavailableItems ?? latest.unavailableItems,
+              originalGrandTotal: localMatch.originalGrandTotal ?? latest.originalGrandTotal,
+              subtotal: localMatch.subtotal ?? latest.subtotal,
+              deliveryFee: localMatch.deliveryFee ?? latest.deliveryFee,
+              handlingFee: localMatch.handlingFee ?? latest.handlingFee,
+              grandTotal: localMatch.grandTotal ?? latest.grandTotal,
             };
           }
 
@@ -224,6 +231,13 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                   cancelReason: cloudStatus.cancelReason ?? latest.cancelReason,
                   cancelledBy: cloudStatus.cancelledBy ?? latest.cancelledBy,
                   cancelNote: cloudStatus.cancelNote ?? latest.cancelNote,
+                  isPartial: cloudStatus.isPartial ?? latest.isPartial,
+                  unavailableItems: cloudStatus.unavailableItems ?? latest.unavailableItems,
+                  originalGrandTotal: cloudStatus.originalGrandTotal ?? latest.originalGrandTotal,
+                  subtotal: cloudStatus.subtotal ?? latest.subtotal,
+                  deliveryFee: cloudStatus.deliveryFee ?? latest.deliveryFee,
+                  handlingFee: cloudStatus.handlingFee ?? latest.handlingFee,
+                  grandTotal: cloudStatus.grandTotal ?? latest.grandTotal,
                 };
               }
             } catch {
