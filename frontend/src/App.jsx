@@ -1002,18 +1002,28 @@ export default function App() {
     const prod = products.find((p) => p.id === productId);
     if (!prod) return;
 
+    const receivedQty = Math.max(0, Number(quantity) || 0);
+    const orderedQty = Number(newBatchInfo.orderedQty ?? receivedQty);
+    const shortQty = Math.max(0, orderedQty - receivedQty);
+    const actualCost =
+      newBatchInfo.unitCost !== undefined && Number(newBatchInfo.unitCost) > 0
+        ? Number(newBatchInfo.unitCost)
+        : Number(prod.purchasePrice) || 0;
+    const todayStr = new Date().toISOString().split("T")[0];
+
     const newBatch = {
-      quantity: Number(quantity),
+      quantity: receivedQty,
       batchNo: newBatchInfo.batchNo || `LOT-${Math.floor(1000 + Math.random() * 9000)}`,
       expiryDate: newBatchInfo.expiryDate || prod.expiryDate || "",
-      purchasePrice: prod.purchasePrice,
-      receivedDate: new Date().toISOString().split("T")[0],
+      purchasePrice: actualCost,
+      receivedDate: todayStr,
     };
 
     let updatedProd = null;
     const updatedProducts = products.map((p) => {
       if (p.id === productId) {
-        updatedProd = addBatchFefo(p, newBatch);
+        const withCost = { ...p, purchasePrice: actualCost };
+        updatedProd = receivedQty > 0 ? addBatchFefo(withCost, newBatch) : withCost;
         return updatedProd;
       }
       return p;
@@ -1021,15 +1031,40 @@ export default function App() {
     setProducts(updatedProducts);
     saveProducts(updatedProducts);
 
+    if (receivedQty > 0) {
+      appendInboundEntries([
+        {
+          id: `inb-po-${Date.now()}-${productId}`,
+          date: todayStr,
+          productId,
+          productName: prod.name,
+          qty: receivedQty,
+          orderedQty,
+          shortQty,
+          unitCost: actualCost,
+          totalCost: receivedQty * actualCost,
+          note: newBatchInfo.note || "",
+          source: "po_receipt",
+        },
+      ]);
+    }
+
+    if (user) {
+      if (updatedProd) syncProduct(user.uid, updatedProd).catch(console.error);
+      syncPublicStorefront(user.uid, profile, updatedProducts).catch(console.error);
+    }
+
     // Remove pending order if any
     const updatedOrders = orders.filter((o) => o.productId !== productId);
     setOrders(updatedOrders);
     saveOrders(updatedOrders);
-    if (user && updatedProd) {
-      syncProduct(user.uid, updatedProd).catch(console.error);
+    if (shortQty > 0) {
+      showToast(
+        `Received ${receivedQty}/${orderedQty} of "${prod.name}" (short by ${shortQty}).`
+      );
+    } else {
+      showToast(`Received +${receivedQty} "${prod.name}" into stock!`);
     }
-
-    showToast(`FEFO Restocked: +${quantity} ${prod.unit} added to "${prod.name}" (Batch ${newBatch.batchNo})`);
   };
 
   // Save Store Profile

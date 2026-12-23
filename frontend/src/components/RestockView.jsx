@@ -34,6 +34,36 @@ export default function RestockView({
   const [sortBy, setSortBy] = useState("urgency"); // 'urgency', 'cost', 'stock_asc', 'name'
   const [visibleLimit, setVisibleLimit] = useState(25);
   const [customQuantities, setCustomQuantities] = useState({});
+  const [receiveTarget, setReceiveTarget] = useState(null);
+  const [receivedQty, setReceivedQty] = useState("");
+  const [receivedCost, setReceivedCost] = useState("");
+  const [receivedExpiry, setReceivedExpiry] = useState("");
+  const [receivedBatchNo, setReceivedBatchNo] = useState("");
+  const [receivedNote, setReceivedNote] = useState("");
+
+  const openReceiveModal = (item, orderedQty) => {
+    setReceiveTarget({ item, orderedQty });
+    setReceivedQty(String(orderedQty));
+    setReceivedCost(String(item.purchasePrice || 0));
+    setReceivedExpiry("");
+    setReceivedBatchNo("");
+    setReceivedNote("");
+  };
+
+  const handleConfirmReceive = (e) => {
+    e.preventDefault();
+    if (!receiveTarget) return;
+    const qtyNum = Math.max(0, Number(receivedQty) || 0);
+    const costNum = Math.max(0, Number(receivedCost) || receiveTarget.item.purchasePrice || 0);
+    onMarkAsRestocked(receiveTarget.item.productId, qtyNum, {
+      orderedQty: receiveTarget.orderedQty,
+      unitCost: costNum,
+      expiryDate: receivedExpiry,
+      batchNo: receivedBatchNo.trim(),
+      note: receivedNote.trim(),
+    });
+    setReceiveTarget(null);
+  };
 
   // Products that need restocking (urgency != LOW or has pending order)
   const restockItems = useMemo(() => {
@@ -414,11 +444,11 @@ export default function RestockView({
                             {item.hasPendingOrder ? (
                               <button
                                 type="button"
-                                onClick={() => onMarkAsRestocked(item.productId, item.pendingOrder?.quantity || effectiveQty)}
+                                onClick={() => openReceiveModal(item, item.pendingOrder?.quantity || effectiveQty)}
                                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Received</span>
+                                <span>Receive</span>
                               </button>
                             ) : (
                               <>
@@ -432,8 +462,8 @@ export default function RestockView({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onMarkAsRestocked(item.productId, effectiveQty)}
-                                  title={`Directly add +${effectiveQty} into stock`}
+                                  onClick={() => openReceiveModal(item, effectiveQty)}
+                                  title={`Receive actual qty & expiry into stock`}
                                   className="px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold cursor-pointer"
                                 >
                                   +{effectiveQty}
@@ -470,6 +500,146 @@ export default function RestockView({
           </>
         )}
       </div>
+
+      {/* Actual Receipt Modal (handles short delivery, actual cost & expiry batch) */}
+      {receiveTarget && (() => {
+        const orderedNum = Number(receiveTarget.orderedQty) || 0;
+        const actualNum = Math.max(0, Number(receivedQty) || 0);
+        const diff = actualNum - orderedNum;
+        const invoiceVal = actualNum * (Number(receivedCost) || 0);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4">
+            <form
+              onSubmit={handleConfirmReceive}
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            >
+              <div className="p-4 sm:p-5 bg-emerald-700 text-white flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold truncate">
+                    Receive Actual Stock
+                  </h3>
+                  <p className="text-[11px] text-emerald-100 truncate">
+                    {receiveTarget.item.productName} • Ordered: {orderedNum} {receiveTarget.item.unit}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReceiveTarget(null)}
+                  className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Actual Received Qty *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={receivedQty}
+                      onChange={(e) => setReceivedQty(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-black bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Actual Cost / Unit (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={receivedCost}
+                      onChange={(e) => setReceivedCost(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                {diff !== 0 && (
+                  <div
+                    className={`p-2.5 rounded-xl border text-[11px] font-bold ${
+                      diff < 0
+                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                        : "bg-blue-50 border-blue-200 text-blue-800"
+                    }`}
+                  >
+                    {diff < 0
+                      ? `Short delivery: ${Math.abs(diff)} ${receiveTarget.item.unit} not received — only ${actualNum} will be added to stock.`
+                      : `Extra received: +${diff} ${receiveTarget.item.unit} above ordered qty.`}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Expiry Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={receivedExpiry}
+                      onChange={(e) => setReceivedExpiry(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Batch No. (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={receivedBatchNo}
+                      onChange={(e) => setReceivedBatchNo(e.target.value)}
+                      placeholder="e.g., B-104"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Note (e.g., short supply reason)
+                  </label>
+                  <input
+                    type="text"
+                    value={receivedNote}
+                    onChange={(e) => setReceivedNote(e.target.value)}
+                    placeholder="e.g., 3 packets unavailable with distributor"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between font-bold">
+                  <span>Actual Invoice Value</span>
+                  <span className="text-sm text-emerald-700">{formatINR(invoiceVal)}</span>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setReceiveTarget(null)}
+                    className="flex-1 min-h-[42px] rounded-xl border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs cursor-pointer"
+                  >
+                    Confirm Receipt ({actualNum})
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 }
