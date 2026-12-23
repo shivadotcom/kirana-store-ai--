@@ -15,6 +15,7 @@ export default function RoleSwitchModal({
   profile = {},
   onSwitchRole,
   onOpenSettings,
+  onForgotPin,
 }) {
   const [selectedRole, setSelectedRole] = useState(null);
   const [pinInput, setPinInput] = useState("");
@@ -200,6 +201,15 @@ export default function RoleSwitchModal({
               >
                 Unlock {ROLES[selectedRole].shortLabel} Mode
               </button>
+              {selectedRole === "owner" && onForgotPin && (
+                <button
+                  type="button"
+                  onClick={onForgotPin}
+                  className="w-full text-center text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline pt-1 cursor-pointer"
+                >
+                  Forgot Owner PIN? Sign out &amp; log in as Owner
+                </button>
+              )}
             </form>
           )}
         </div>

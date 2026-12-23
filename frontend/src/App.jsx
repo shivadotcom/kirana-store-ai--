@@ -267,6 +267,12 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await signOut(auth);
+      setActiveRole("owner");
+      try {
+        localStorage.removeItem("kiranastock_active_role_v1");
+      } catch {
+        // ignore storage errors
+      }
       setShowAuth(false);
       setActiveTab("dashboard");
     } catch (err) {
@@ -1978,6 +1984,10 @@ export default function App() {
           onSwitchRole={handleSwitchRole}
           onOpenSettings={() => {
             if (activeRole === "owner") setActiveTab("settings");
+          }}
+          onForgotPin={() => {
+            setIsRoleModalOpen(false);
+            handleLogout();
           }}
         />
 
