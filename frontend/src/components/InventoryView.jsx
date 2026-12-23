@@ -151,10 +151,8 @@ export default function InventoryView({
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Inventory Stock Management</h2>
-          <p className="text-xs text-slate-500">
-            Track current stock, safety buffers, supplier lead time, and cost values
-          </p>
+          <h2 className="text-xl font-bold text-slate-900">Inventory</h2>
+          <p className="text-xs text-slate-500">Stock, expiry &amp; lots</p>
           {hinglishMode && (
             <p className="text-xs text-amber-700 font-medium mt-0.5">
               सामान की वर्तमान संख्या, सुरक्षा स्टॉक और सप्लायर की डिलीवरी का समय यहाँ देखें।
