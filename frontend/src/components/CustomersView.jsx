@@ -36,6 +36,8 @@ export default function CustomersView({
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all"); // 'all' | 'hero' | 'khata'
+  const [sortBy, setSortBy] = useState("spend"); // 'spend' | 'orders' | 'khata' | 'name'
+  const [visibleLimit, setVisibleLimit] = useState(20);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -302,153 +304,205 @@ export default function CustomersView({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredCustomers.map((cust) => {
-            const isHero = isHeroCustomer(cust);
-            const waUrl = buildCustomerWhatsAppUrl(cust);
-            const khata = Number(cust.khataBalance) || 0;
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          {/* Table Top Bar: Count + Sort */}
+          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-600">
+              Showing{" "}
+              <b className="text-slate-900">
+                {Math.min(visibleLimit, filteredCustomers.length)}
+              </b>{" "}
+              of <b className="text-slate-900">{filteredCustomers.length}</b> customer
+              {filteredCustomers.length === 1 ? "" : "s"}
+            </span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Sort customers"
+              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            >
+              <option value="spend">Sort: Highest Spend</option>
+              <option value="orders">Sort: Most Orders</option>
+              <option value="khata">Sort: Khata Due</option>
+              <option value="name">Sort: Name (A–Z)</option>
+            </select>
+          </div>
 
-            return (
-              <div
-                key={cust.id}
-                className={`bg-white rounded-2xl border p-4 shadow-2xs space-y-3 transition-all ${
-                  isHero ? "border-amber-300 ring-1 ring-amber-200/70" : "border-slate-200"
-                }`}
+          {/* Responsive Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-white">
+                  <th className="py-2.5 px-4">Customer &amp; Contact</th>
+                  <th className="py-2.5 px-3">Rating</th>
+                  <th className="py-2.5 px-3 text-right">Orders</th>
+                  <th className="py-2.5 px-3 text-right">Total Spend</th>
+                  <th className="py-2.5 px-3 text-right">Khata Due</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {[...filteredCustomers]
+                  .sort((a, b) => {
+                    if (sortBy === "orders") return (Number(b.totalOrders) || 0) - (Number(a.totalOrders) || 0);
+                    if (sortBy === "khata") return (Number(b.khataBalance) || 0) - (Number(a.khataBalance) || 0);
+                    if (sortBy === "name") return String(a.name || "").localeCompare(String(b.name || ""));
+                    return (Number(b.totalSpend) || 0) - (Number(a.totalSpend) || 0);
+                  })
+                  .slice(0, visibleLimit)
+                  .map((cust) => {
+                    const isHero = isHeroCustomer(cust);
+                    const waUrl = buildCustomerWhatsAppUrl(cust);
+                    const khata = Number(cust.khataBalance) || 0;
+                    const rating = getTransactionRating(cust);
+                    const lastPay =
+                      Array.isArray(cust.khataPayments) && cust.khataPayments.length > 0
+                        ? cust.khataPayments[0]
+                        : null;
+
+                    return (
+                      <tr
+                        key={cust.id}
+                        className="hover:bg-slate-50/80 transition-colors"
+                      >
+                        <td className="py-2.5 px-4 max-w-[260px]">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 truncate">
+                              {cust.name}
+                            </span>
+                            {isHero && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                                <Award className="w-2.5 h-2.5 text-amber-600" />
+                                <span>HERO</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5 truncate">
+                            {cust.phone && (
+                              <span className="inline-flex items-center gap-0.5 font-medium text-slate-600 shrink-0">
+                                <Phone className="w-3 h-3 text-blue-500" />
+                                {cust.phone}
+                              </span>
+                            )}
+                            {cust.address && (
+                              <span className="truncate text-slate-400" title={cust.address}>
+                                • {cust.address}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div
+                            className="inline-flex items-center gap-0.5"
+                            title={`${rating}/5 auto-rated from orders & spend`}
+                          >
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Star
+                                key={star}
+                                className={`w-3.5 h-3.5 ${
+                                  star <= rating
+                                    ? "fill-amber-400 text-amber-500"
+                                    : "text-slate-200"
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
+                          {cust.totalOrders || 0}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right font-black text-emerald-700 whitespace-nowrap">
+                          {formatINR(cust.totalSpend || 0)}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div
+                            className={`font-black ${
+                              khata > 0 ? "text-rose-600" : "text-slate-500"
+                            }`}
+                          >
+                            {formatINR(khata)}
+                          </div>
+                          {lastPay && (
+                            <div className="text-[9px] text-blue-600 font-medium">
+                              Last: {formatINR(lastPay.amount)}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {khata > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => openPayModal(cust)}
+                                className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                                title="Receive Khata payment"
+                              >
+                                Pay ₹
+                              </button>
+                            )}
+                            {waUrl && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                                title={khata > 0 ? "WhatsApp Reminder" : "WhatsApp VIP"}
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(cust)}
+                              className="px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteTarget(cust);
+                                setDeletePin("");
+                                setDeletePinError("");
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="Delete customer (Owner PIN required)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer */}
+          {filteredCustomers.length > visibleLimit && (
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 20)}
+                className="px-4 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 font-bold text-slate-800 cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 truncate">{cust.name}</h3>
-                      {isHero && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
-                          <Award className="w-3 h-3 text-amber-600" />
-                          <span>HERO CUSTOMER</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 mt-1">
-                      {cust.phone && (
-                        <span className="flex items-center gap-1">
-                          <Phone className="w-3 h-3 text-blue-500" />
-                          <span>{cust.phone}</span>
-                        </span>
-                      )}
-                      {cust.address && (
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>
-                            {cust.address}
-                            {cust.landmark ? ` • Landmark: ${cust.landmark}` : ""}
-                          </span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Auto-computed 1-5 Star Rating based on transactions */}
-                  <div
-                    className="flex items-center gap-0.5 shrink-0"
-                    title={`Auto-rated from ${cust.totalOrders || 0} orders • ${formatINR(cust.totalSpend || 0)} spend`}
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <Star
-                        key={star}
-                        className={`w-4 h-4 ${
-                          star <= getTransactionRating(cust)
-                            ? "fill-amber-400 text-amber-500"
-                            : "text-slate-300"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* Metrics Row */}
-                <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-center">
-                  <div>
-                    <div className="text-[10px] text-slate-500 font-semibold">Orders</div>
-                    <div className="text-xs font-black text-slate-900">{cust.totalOrders || 0}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500 font-semibold">Total Spend</div>
-                    <div className="text-xs font-black text-emerald-700">
-                      {formatINR(cust.totalSpend || 0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500 font-semibold">Khata Due</div>
-                    <div className={`text-xs font-black ${khata > 0 ? "text-rose-600" : "text-slate-700"}`}>
-                      {formatINR(khata)}
-                    </div>
-                  </div>
-                </div>
-
-                {cust.notes && (
-                  <p className="text-[11px] text-slate-600 italic">Note: {cust.notes}</p>
-                )}
-
-                {Array.isArray(cust.khataPayments) && cust.khataPayments.length > 0 && (
-                  <div className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 border border-blue-100 text-[10px] text-blue-900 flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      Last paid: <b>{formatINR(cust.khataPayments[0].amount)}</b> ({cust.khataPayments[0].mode})
-                      {cust.khataPayments[0].note ? ` • ${cust.khataPayments[0].note}` : ""}
-                    </span>
-                    <span className="text-blue-600 shrink-0 font-medium">{cust.khataPayments[0].date}</span>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {waUrl && (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>{khata > 0 ? "WhatsApp Reminder (₹0)" : "WhatsApp VIP (₹0)"}</span>
-                      </a>
-                    )}
-                    {khata > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => openPayModal(cust)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Receive Payment</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(cust)}
-                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                    >
-                      Edit Address
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteTarget(cust);
-                        setDeletePin("");
-                        setDeletePinError("");
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      title="Delete customer (Owner PIN required)"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                Show 20 More ({filteredCustomers.length - visibleLimit} left)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(filteredCustomers.length)}
+                className="px-3 py-1.5 rounded-xl text-emerald-700 hover:bg-emerald-50 font-semibold cursor-pointer"
+              >
+                Show All
+              </button>
+            </div>
+          )}
         </div>
       )}
 
