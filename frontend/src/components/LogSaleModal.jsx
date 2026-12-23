@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { X, ShoppingCart, ScanBarcode, Search, Trash2, Plus, AlertTriangle } from "lucide-react";
 import { formatINR } from "../utils/calculator";
 import { normalizeBatches } from "../utils/fefoHelper";
@@ -77,8 +77,8 @@ export default function LogSaleModal({
     setNewCustPhone("");
     setNewCustName("");
     setError("");
-    if (cust.address) setDeliveryNote(cust.address);
-    if (cust.landmark) setDeliveryLandmark(cust.landmark);
+    setDeliveryNote(cust.address || "");
+    setDeliveryLandmark(cust.landmark || "");
   };
 
   const freeDeliveryEnabled = profile?.freeDeliveryEnabled ?? true;
@@ -783,31 +783,44 @@ export default function LogSaleModal({
                     (() => {
                       const sel = customers.find((c) => c.id === selectedCustomerId);
                       return sel ? (
-                        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
-                          <div className="min-w-0 truncate">
-                            <span className="font-bold text-emerald-900">
-                              {sel.name} {sel.rating >= 5 ? "⭐" : ""}
-                            </span>
-                            {sel.phone && (
-                              <span className="text-emerald-700 ml-1.5 font-medium">{sel.phone}</span>
-                            )}
-                            {Number(sel.khataBalance) > 0 && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                Due ₹{sel.khataBalance}
+                        <div className="px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-emerald-900">
+                                {sel.name} {sel.rating >= 5 ? "⭐" : ""}
                               </span>
-                            )}
+                              {sel.phone && (
+                                <span className="text-emerald-700 ml-1.5 font-medium">{sel.phone}</span>
+                              )}
+                              {Number(sel.khataBalance) > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                  Due ₹{sel.khataBalance}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCustomerId("");
+                                setCustomerLookup("");
+                                setCustListOpen(true);
+                                setDeliveryNote("");
+                                setDeliveryLandmark("");
+                              }}
+                              className="shrink-0 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                            >
+                              Change
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedCustomerId("");
-                              setCustomerLookup("");
-                              setCustListOpen(true);
-                            }}
-                            className="shrink-0 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
-                          >
-                            Change
-                          </button>
+                          {sel.address || sel.landmark ? (
+                            <div className="text-[11px] text-emerald-800/90 truncate">
+                              📍 {[sel.address, sel.landmark ? `Landmark: ${sel.landmark}` : ""].filter(Boolean).join(" • ")}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-amber-700 font-medium">
+                              ⚠ No saved address on file{deliveryType === "home_delivery" ? " — enter address above" : ""}
+                            </div>
+                          )}
                         </div>
                       ) : null;
                     })()
@@ -845,13 +858,20 @@ export default function LogSaleModal({
                               onClick={() => selectExistingCustomer(c)}
                               className="w-full text-left px-2.5 py-2 text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer"
                             >
-                              <div className="min-w-0 truncate">
-                                <span className="font-semibold text-slate-900">
-                                  {c.name} {c.rating >= 5 ? "⭐" : ""}
-                                </span>
-                                {c.phone && (
-                                  <span className="text-slate-500 ml-1.5">{c.phone}</span>
-                                )}
+                              <div className="min-w-0">
+                                <div className="truncate">
+                                  <span className="font-semibold text-slate-900">
+                                    {c.name} {c.rating >= 5 ? "⭐" : ""}
+                                  </span>
+                                  {c.phone && (
+                                    <span className="text-slate-500 ml-1.5">{c.phone}</span>
+                                  )}
+                                </div>
+                                <div className={`text-[10px] truncate ${c.address || c.landmark ? "text-slate-500" : "text-amber-600"}`}>
+                                  {c.address || c.landmark
+                                    ? `📍 ${[c.address, c.landmark].filter(Boolean).join(" • ")}`
+                                    : "No saved address"}
+                                </div>
                               </div>
                               {Number(c.khataBalance) > 0 && (
                                 <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
