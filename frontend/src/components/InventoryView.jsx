@@ -94,7 +94,8 @@ export default function InventoryView({
           if (selectedStatus === "reorder" && status !== "reorder_needed" && status !== "reorder_soon") return false;
           if (selectedStatus === "healthy" && status !== "healthy") return false;
           if (selectedStatus === "overstocked" && status !== "overstocked") return false;
-          if (selectedStatus === "expiring" && (!item.prediction.expiryInfo || !item.prediction.expiryInfo.isExpiringSoon)) return false;
+          if (selectedStatus === "expiring" && (!item.prediction.expiryInfo?.isExpiringSoon || item.prediction.expiryInfo?.isExpired)) return false;
+          if (selectedStatus === "expired" && !item.prediction.expiryInfo?.isExpired) return false;
         }
 
         return true;
@@ -240,14 +241,30 @@ export default function InventoryView({
               <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Sellable</div>
               <div className="text-sm sm:text-base font-black text-emerald-800">{formatINR(sellableVal)}</div>
             </div>
-            <div className="bg-amber-50/70 rounded-xl px-3 py-2 border border-amber-200/80">
+            <button
+              type="button"
+              onClick={() => setSelectedStatus(selectedStatus === "expiring" ? "all" : "expiring")}
+              className={`text-left bg-amber-50/70 rounded-xl px-3 py-2 border transition-all cursor-pointer ${
+                selectedStatus === "expiring"
+                  ? "border-amber-500 ring-2 ring-amber-300/60"
+                  : "border-amber-200/80 hover:border-amber-400"
+              }`}
+            >
               <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">Expiring Soon</div>
               <div className="text-sm sm:text-base font-black text-amber-800">{formatINR(expiringSoonVal)}</div>
-            </div>
-            <div className="bg-rose-50/70 rounded-xl px-3 py-2 border border-rose-200/80">
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedStatus(selectedStatus === "expired" ? "all" : "expired")}
+              className={`text-left bg-rose-50/70 rounded-xl px-3 py-2 border transition-all cursor-pointer ${
+                selectedStatus === "expired"
+                  ? "border-rose-500 ring-2 ring-rose-300/60"
+                  : "border-rose-200/80 hover:border-rose-400"
+              }`}
+            >
               <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-700">Expired</div>
               <div className="text-sm sm:text-base font-black text-rose-700">{formatINR(expiredVal)}</div>
-            </div>
+            </button>
           </div>
         );
       })()}
@@ -290,7 +307,8 @@ export default function InventoryView({
             >
               <option value="all">All Statuses</option>
               <option value="critical">Critical / Runout</option>
-              <option value="expiring">Expiring / Expired</option>
+              <option value="expiring">Expiring Soon</option>
+              <option value="expired">Expired</option>
               <option value="reorder">Reorder Needed</option>
               <option value="healthy">Healthy Stock</option>
               <option value="overstocked">Overstocked</option>
