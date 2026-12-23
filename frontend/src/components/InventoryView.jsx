@@ -24,6 +24,7 @@ import { formatINR } from "../utils/calculator";
 export default function InventoryView({
   products,
   predictions,
+  onMergeDuplicates,
   onOpenAddProduct,
   onOpenScanGrn,
   onOpenEditProduct,
@@ -122,6 +123,20 @@ export default function InventoryView({
       });
   }, [enrichedProducts, searchQuery, selectedCategory, selectedStatus, sortBy]);
 
+  // Detect duplicate SKU rows (by exact barcode or normalized name)
+  const duplicateCount = useMemo(() => {
+    const seen = new Set();
+    let count = 0;
+    (products || []).forEach((p) => {
+      const bc = String(p.barcode || "").replace(/[^0-9]/g, "");
+      const nm = String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const key = bc.length >= 8 ? `bc:${bc}` : `name:${nm}`;
+      if (seen.has(key)) count += 1;
+      else seen.add(key);
+    });
+    return count;
+  }, [products]);
+
   const isFiltering =
     searchQuery.trim().length > 0 || selectedCategory !== "all" || selectedStatus !== "all";
   const visibleProducts =
@@ -175,6 +190,30 @@ export default function InventoryView({
       </div>
 
       {/* Filter and Search Bar */}
+      {/* Conditional Duplicate SKU Merge Banner */}
+      {duplicateCount > 0 && onMergeDuplicates && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-bold text-amber-950">
+                {duplicateCount} duplicate SKU{duplicateCount === 1 ? "" : "s"} detected in Inventory
+              </div>
+              <div className="text-[11px] text-amber-800">
+                Merge to combine stock counts and FEFO expiry batches into one clean listing.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onMergeDuplicates}
+            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0 cursor-pointer"
+          >
+            Merge {duplicateCount} Duplicate{duplicateCount === 1 ? "" : "s"}
+          </button>
+        </div>
+      )}
+
       {/* Rupee Reconciliation Strip (Sellable vs Expiring vs Expired/Unsellable) */}
       {(() => {
         const totalCostVal = enrichedProducts.reduce(

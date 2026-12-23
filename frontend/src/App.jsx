@@ -304,39 +304,101 @@ export default function App() {
       );
       showToast(`Updated "${productData.name}" successfully!`);
     } else {
-      const newId = `prod-${Date.now()}`;
-      const initBatch = {
-        id: `batch-${newId}-init`,
-        batchNo: productData.batchNo || (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : "LOT-01"),
-        quantity: Math.max(0, Number(productData.currentStock) || 0),
-        expiryDate: productData.expiryDate || "",
-        receivedDate: today,
-        purchasePrice: Number(productData.purchasePrice) || 0,
-      };
-      savedProd = {
-        ...productData,
-        id: newId,
-        lastRestockedDate: today,
-        status: "active",
-        batches: [initBatch],
-      };
-      updated = [savedProd, ...products];
-      showToast(`Added "${productData.name}" to inventory!`);
-      const initQty = Number(productData.currentStock) || 0;
-      const initCost = Number(productData.purchasePrice) || 0;
-      if (initQty > 0) {
-        appendInboundEntries([
-          {
-            id: `inb-${Date.now()}-${newId}`,
-            date: today,
-            productId: newId,
-            productName: productData.name,
-            qty: initQty,
-            unitCost: initCost,
-            totalCost: initQty * initCost,
-            source: "manual_add",
-          },
-        ]);
+      // Prevent duplicate SKU listings: match existing item by exact barcode (8+ digits) or normalized name
+      const cleanBarcode = String(productData.barcode || "").replace(/[^0-9]/g, "");
+      const cleanName = String(productData.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const existingDup = products.find((p) => {
+        const pBc = String(p.barcode || "").replace(/[^0-9]/g, "");
+        const pName = String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+        if (cleanBarcode.length >= 8 && pBc && pBc === cleanBarcode) return true;
+        return Boolean(cleanName && pName === cleanName);
+      });
+
+      const addQty = Math.max(0, Number(productData.currentStock) || 0);
+      const addCost = Number(productData.purchasePrice) || 0;
+
+      if (existingDup) {
+        const newBatch = {
+          id: `batch-${existingDup.id}-${Date.now()}`,
+          batchNo:
+            productData.batchNo ||
+            (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : `LOT-${(existingDup.batches?.length || 0) + 1}`),
+          quantity: addQty,
+          expiryDate: productData.expiryDate || "",
+          receivedDate: today,
+          purchasePrice: addCost,
+        };
+        const mergedBatches = [...(existingDup.batches || []), newBatch];
+        const nextStock = (Number(existingDup.currentStock) || 0) + addQty;
+        const mergedImages =
+          Array.isArray(productData.images) && productData.images.length > 0
+            ? productData.images
+            : existingDup.images || [];
+
+        savedProd = {
+          ...existingDup,
+          currentStock: nextStock,
+          purchasePrice: addCost > 0 ? addCost : existingDup.purchasePrice,
+          sellingPrice:
+            Number(productData.sellingPrice) > 0
+              ? Number(productData.sellingPrice)
+              : existingDup.sellingPrice,
+          barcode: existingDup.barcode || productData.barcode || "",
+          images: mergedImages,
+          lastRestockedDate: today,
+          batches: mergedBatches,
+        };
+        updated = products.map((p) => (p.id === existingDup.id ? savedProd : p));
+        showToast(
+          `Added +${addQty} batch to existing "${existingDup.name}" (no duplicate created)!`
+        );
+        if (addQty > 0) {
+          appendInboundEntries([
+            {
+              id: `inb-${Date.now()}-${existingDup.id}`,
+              date: today,
+              productId: existingDup.id,
+              productName: existingDup.name,
+              qty: addQty,
+              unitCost: addCost,
+              totalCost: addQty * addCost,
+              source: "manual_restock",
+            },
+          ]);
+        }
+      } else {
+        const newId = `prod-${Date.now()}`;
+        const initBatch = {
+          id: `batch-${newId}-init`,
+          batchNo: productData.batchNo || (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : "LOT-01"),
+          quantity: addQty,
+          expiryDate: productData.expiryDate || "",
+          receivedDate: today,
+          purchasePrice: addCost,
+        };
+        savedProd = {
+          ...productData,
+          id: newId,
+          lastRestockedDate: today,
+          status: "active",
+          batches: [initBatch],
+        };
+        updated = [savedProd, ...products];
+        showToast(`Added "${productData.name}" to inventory!`);
+        if (addQty > 0) {
+          appendInboundEntries([
+            {
+              id: `inb-${Date.now()}-${newId}`,
+              date: today,
+              productId: newId,
+              productName: productData.name,
+              qty: addQty,
+              unitCost: addCost,
+              totalCost: addQty * addCost,
+              source: "manual_add",
+            },
+          ]);
+        }
       }
     }
     if (editingProduct) {
@@ -366,6 +428,61 @@ export default function App() {
       syncPublicStorefront(user.uid, profile, updated).catch(console.error);
     }
     setEditingProduct(null);
+  };
+
+  // Merge existing duplicate product rows (by exact barcode or normalized name), summing stock & combining FEFO batches
+  const handleMergeDuplicateProducts = () => {
+    const map = new Map();
+    const removedIds = [];
+    const updatedProducts = [];
+
+    products.forEach((p) => {
+      const cleanBarcode = String(p.barcode || "").replace(/[^0-9]/g, "");
+      const cleanName = String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const key = cleanBarcode.length >= 8 ? `bc:${cleanBarcode}` : `name:${cleanName}`;
+
+      if (map.has(key)) {
+        const target = map.get(key);
+        const existingBatches = Array.isArray(target.batches) ? target.batches : [];
+        const dupBatches = Array.isArray(p.batches) && p.batches.length > 0
+          ? p.batches
+          : [
+              {
+                id: `batch-merged-${p.id}`,
+                batchNo: p.barcode ? `LOT-${p.barcode.slice(-4)}` : "MERGED",
+                quantity: Math.max(0, Number(p.currentStock) || 0),
+                expiryDate: p.expiryDate || "",
+                receivedDate: p.lastRestockedDate || new Date().toISOString().split("T")[0],
+                purchasePrice: Number(p.purchasePrice) || 0,
+              },
+            ];
+        target.currentStock = (Number(target.currentStock) || 0) + (Number(p.currentStock) || 0);
+        target.batches = [...existingBatches, ...dupBatches];
+        if (!target.barcode && p.barcode) target.barcode = p.barcode;
+        if ((!target.images || target.images.length === 0) && Array.isArray(p.images) && p.images.length > 0) {
+          target.images = p.images;
+        }
+        removedIds.push(p.id);
+      } else {
+        const copy = { ...p };
+        map.set(key, copy);
+        updatedProducts.push(copy);
+      }
+    });
+
+    if (removedIds.length === 0) {
+      showToast("No duplicate SKUs found!", "info");
+      return;
+    }
+
+    setProducts(updatedProducts);
+    saveProducts(updatedProducts);
+    if (user) {
+      updatedProducts.forEach((p) => syncProduct(user.uid, p).catch(console.error));
+      removedIds.forEach((id) => deleteProductCloud(user.uid, id).catch(console.error));
+      syncPublicStorefront(user.uid, profile, updatedProducts).catch(console.error);
+    }
+    showToast(`Merged ${removedIds.length} duplicate SKU${removedIds.length === 1 ? "" : "s"} & combined batches!`);
   };
 
   // Delete Product
@@ -1544,6 +1661,7 @@ export default function App() {
             <InventoryView
               products={products}
               predictions={predictions}
+              onMergeDuplicates={handleMergeDuplicateProducts}
               onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
               onOpenFefoModal={(prod) => {
                 setFefoProduct(prod);

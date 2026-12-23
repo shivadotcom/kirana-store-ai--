@@ -208,16 +208,38 @@ export async function seedSampleStoreCloud(uid, { products, sales, orders, profi
 // Public 500m Customer Storefront Sync (ONLY public customer-facing fields — no purchasePrice or supplier contacts)
 export async function syncPublicStorefront(uid, profile, products = []) {
   if (!uid) return;
-  const publicItems = (products || []).map((p) => ({
-    id: p.id,
-    name: p.name || "",
-    category: p.category || "General",
-    unit: p.unit || "Unit",
-    sellingPrice: Number(p.sellingPrice) || 0,
-    inStock: (Number(p.currentStock) || 0) > 0,
-    barcode: p.barcode || "",
-    images: Array.isArray(p.images) ? p.images.slice(0, 2) : p.imageUrl ? [p.imageUrl] : [],
-  }));
+  // Deduplicate storefront listings by exact barcode (8+ digits) or normalized product name
+  // so customers never see duplicate cards for the same SKU.
+  const dedupedMap = new Map();
+  (products || []).forEach((p) => {
+    const cleanBarcode = String(p.barcode || "").replace(/[^0-9]/g, "");
+    const cleanName = String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const key = cleanBarcode.length >= 8 ? `bc:${cleanBarcode}` : `name:${cleanName}`;
+    const inStock = (Number(p.currentStock) || 0) > 0;
+    const imgs = Array.isArray(p.images) ? p.images.slice(0, 2) : p.imageUrl ? [p.imageUrl] : [];
+
+    if (dedupedMap.has(key)) {
+      const existing = dedupedMap.get(key);
+      existing.inStock = existing.inStock || inStock;
+      if (!existing.barcode && p.barcode) existing.barcode = p.barcode;
+      if (existing.images.length === 0 && imgs.length > 0) existing.images = imgs;
+      if ((!existing.sellingPrice || existing.sellingPrice <= 0) && Number(p.sellingPrice) > 0) {
+        existing.sellingPrice = Number(p.sellingPrice);
+      }
+    } else {
+      dedupedMap.set(key, {
+        id: p.id,
+        name: p.name || "",
+        category: p.category || "General",
+        unit: p.unit || "Unit",
+        sellingPrice: Number(p.sellingPrice) || 0,
+        inStock,
+        barcode: p.barcode || "",
+        images: imgs,
+      });
+    }
+  });
+  const publicItems = Array.from(dedupedMap.values());
 
   await setDoc(doc(db, "publicStores", uid), {
     storeName: profile?.storeName || "Local Kirana Store",
