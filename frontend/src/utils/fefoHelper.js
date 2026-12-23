@@ -235,40 +235,75 @@ export function addBatchFefo(product, newBatch) {
 
 /**
  * Generate FEFO shelf rotation instructions for the storekeeper.
- * Identifies which batch should be placed at the front of the shelf vs back.
+ * Strictly EXCLUDES expired batches so expired stock is NEVER recommended for sale (FSSAI compliant).
  */
 export function getFefoShelfGuidance(product) {
-  const batches = normalizeBatches(product).filter((b) => Number(b.quantity) > 0);
-  if (!batches.length) {
+  const todayStr = getTodayDateStr();
+  const activeBatches = normalizeBatches(product).filter((b) => Number(b.quantity) > 0);
+  if (!activeBatches.length) {
     return {
       hasMultipleBatches: false,
+      allExpired: false,
+      expiredBatches: [],
+      sellableBatches: [],
       frontBatch: null,
       backBatches: [],
       shelfAdvice: "No active stock available to display on shelf.",
     };
   }
 
-  const frontBatch = batches[0];
-  const backBatches = batches.slice(1);
-  const frontExpiryInfo = getExpiryStatus(frontBatch.expiryDate);
+  const expiredBatches = activeBatches.filter((b) => isBatchExpired(b.expiryDate, todayStr));
+  const sellableBatches = activeBatches.filter((b) => !isBatchExpired(b.expiryDate, todayStr));
 
-  let shelfAdvice = `Keep Batch ${frontBatch.batchNo} (${frontBatch.quantity} ${product.unit}) at the FRONT of the shelf (Sell 1st - ${frontExpiryInfo.badge}).`;
+  // Case 1: ALL active stock is EXPIRED — hard Stop-Sale (FSSAI Compliance)
+  if (sellableBatches.length === 0) {
+    const totalExpQty = expiredBatches.reduce((sum, b) => sum + (Number(b.quantity) || 0), 0);
+    return {
+      hasMultipleBatches: expiredBatches.length > 1,
+      batchCount: activeBatches.length,
+      allExpired: true,
+      expiredBatches: expiredBatches.map((b) => ({
+        ...b,
+        expiryInfo: getExpiryStatus(b.expiryDate),
+      })),
+      sellableBatches: [],
+      frontBatch: null,
+      backBatches: [],
+      shelfAdvice: `All ${totalExpQty} ${product.unit || "units"} expired — pull off-shelf for supplier return (RTV) or write-off.`,
+    };
+  }
+
+  const frontBatch = sellableBatches[0];
+  const backBatches = sellableBatches.slice(1);
+  const frontExpiryInfo = getExpiryStatus(frontBatch.expiryDate, product);
+  const nearExpiryBatches = sellableBatches
+    .map((b) => ({ ...b, expiryInfo: getExpiryStatus(b.expiryDate, product) }))
+    .filter((b) => b.expiryInfo.isExpiringSoon && !b.expiryInfo.isExpired);
+
+  let shelfAdvice = `Keep fresh Batch ${frontBatch.batchNo} (${frontBatch.quantity} ${product.unit}) at the FRONT (Sell 1st - ${frontExpiryInfo.badge}).`;
   if (backBatches.length > 0) {
     const nextBatch = backBatches[0];
-    const nextExpiryInfo = getExpiryStatus(nextBatch.expiryDate);
-    shelfAdvice += ` Store Batch ${nextBatch.batchNo} (${nextBatch.quantity} ${product.unit}, ${nextExpiryInfo.badge}) BEHIND it.`;
+    const nextExpiryInfo = getExpiryStatus(nextBatch.expiryDate, product);
+    shelfAdvice += ` Store Batch ${nextBatch.batchNo} (${nextBatch.quantity} ${product.unit}, ${nextExpiryInfo.badge}) behind it.`;
   }
 
   return {
-    hasMultipleBatches: batches.length > 1,
-    batchCount: batches.length,
+    hasMultipleBatches: sellableBatches.length > 1,
+    batchCount: activeBatches.length,
+    allExpired: false,
+    expiredBatches: expiredBatches.map((b) => ({
+      ...b,
+      expiryInfo: getExpiryStatus(b.expiryDate, product),
+    })),
+    nearExpiryBatches,
+    sellableBatches,
     frontBatch: {
       ...frontBatch,
       expiryInfo: frontExpiryInfo,
     },
     backBatches: backBatches.map((b) => ({
       ...b,
-      expiryInfo: getExpiryStatus(b.expiryDate),
+      expiryInfo: getExpiryStatus(b.expiryDate, product),
     })),
     shelfAdvice,
   };

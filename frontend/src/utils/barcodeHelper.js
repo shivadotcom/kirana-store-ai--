@@ -333,9 +333,69 @@ export function decodeBarcodeExpiry(rawBarcode) {
 }
 
 /**
- * Calculate status and days left for an expiry date
+ * Smart category / product-aware near-expiry alert thresholds (days before expiry).
+ * - Perishables / Dairy / Bakery: critical 1d, near-expiry 3d
+ * - Snacks / Beverages / Instant Food / Sauces (3-6 mo): critical 7d, near-expiry 30d
+ * - Staples / Oils / Spices / Dry Fruits / Baby / Health (6-12 mo): critical 15d, near-expiry 45d
+ * - Personal Care / Cleaning / Other (12-24+ mo): critical 30d, near-expiry 60d
+ * Custom per-product `nearExpiryAlertDays` overrides category defaults.
  */
-export function getExpiryStatus(expiryDate) {
+export function getNearExpiryThresholds(productOrOptions = {}) {
+  const customDays = Number(productOrOptions?.nearExpiryAlertDays || productOrOptions?.alertDays || 0);
+  if (customDays > 0) {
+    return {
+      criticalDays: Math.max(1, Math.min(customDays, Math.round(customDays / 3))),
+      soonDays: customDays,
+      label: `Custom (${customDays}d)`,
+    };
+  }
+  const cat = String(productOrOptions?.category || "").toLowerCase();
+  const isFast = Boolean(productOrOptions?.isFastExpirable);
+
+  if (
+    isFast ||
+    cat.includes("dairy") ||
+    cat.includes("bakery") ||
+    cat.includes("bread") ||
+    cat.includes("fruit") ||
+    cat.includes("vegetable")
+  ) {
+    return { criticalDays: 1, soonDays: 3, label: "Perishable (3d)" };
+  }
+  if (
+    cat.includes("snack") ||
+    cat.includes("biscuit") ||
+    cat.includes("instant") ||
+    cat.includes("beverage") ||
+    cat.includes("sauce") ||
+    cat.includes("spread") ||
+    cat.includes("sweet") ||
+    cat.includes("chocolate")
+  ) {
+    return { criticalDays: 7, soonDays: 30, label: "FMCG (30d)" };
+  }
+  if (
+    cat.includes("oil") ||
+    cat.includes("ghee") ||
+    cat.includes("staple") ||
+    cat.includes("grain") ||
+    cat.includes("spice") ||
+    cat.includes("dry fruit") ||
+    cat.includes("health") ||
+    cat.includes("baby")
+  ) {
+    return { criticalDays: 15, soonDays: 45, label: "Staples (45d)" };
+  }
+  if (cat.includes("personal") || cat.includes("cleaning") || cat.includes("household") || cat.includes("pooja")) {
+    return { criticalDays: 30, soonDays: 60, label: "Long-life (60d)" };
+  }
+  return { criticalDays: 7, soonDays: 30, label: "Standard (30d)" };
+}
+
+/**
+ * Calculate status and days left for an expiry date using product/category-aware near-expiry windows.
+ */
+export function getExpiryStatus(expiryDate, productOrOptions = {}) {
   if (!expiryDate) {
     return {
       daysLeft: null,
@@ -355,53 +415,49 @@ export function getExpiryStatus(expiryDate) {
 
   const diffTime = exp.getTime() - today.getTime();
   const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const formattedDate = exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const { criticalDays, soonDays, label } = getNearExpiryThresholds(productOrOptions);
 
   if (daysLeft < 0) {
     return {
       daysLeft,
       status: "expired",
       badge: `Expired ${Math.abs(daysLeft)}d ago`,
-      formattedDate: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+      formattedDate,
+      thresholdLabel: label,
       colorClass: "text-rose-700 bg-rose-100 border-rose-300 font-bold",
       isExpiringSoon: true,
       isExpired: true,
     };
-  } else if (daysLeft <= 3) {
+  } else if (daysLeft <= criticalDays) {
     return {
       daysLeft,
       status: "critical",
-      badge: daysLeft === 0 ? "Expires Today!" : `Expires in ${daysLeft}d!`,
-      formattedDate: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-      colorClass: "text-rose-800 bg-rose-100 border-rose-300 font-bold animate-pulse",
+      badge: daysLeft === 0 ? "Expires Today!" : `Clear Now • ${daysLeft}d left`,
+      formattedDate,
+      thresholdLabel: label,
+      colorClass: "text-rose-800 bg-rose-100 border-rose-300 font-bold",
       isExpiringSoon: true,
       isExpired: false,
     };
-  } else if (daysLeft <= 14) {
+  } else if (daysLeft <= soonDays) {
     return {
       daysLeft,
       status: "soon",
-      badge: `Exp: ${daysLeft} days`,
-      formattedDate: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+      badge: `Near Expiry • ${daysLeft}d left`,
+      formattedDate,
+      thresholdLabel: label,
       colorClass: "text-amber-800 bg-amber-100 border-amber-300 font-semibold",
       isExpiringSoon: true,
-      isExpired: false,
-    };
-  } else if (daysLeft <= 45) {
-    return {
-      daysLeft,
-      status: "warning",
-      badge: `Exp: ${daysLeft} days`,
-      formattedDate: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-      colorClass: "text-blue-700 bg-blue-50 border-blue-200",
-      isExpiringSoon: false,
       isExpired: false,
     };
   } else {
     return {
       daysLeft,
       status: "safe",
-      badge: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-      formattedDate: exp.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+      badge: formattedDate,
+      formattedDate,
+      thresholdLabel: label,
       colorClass: "text-emerald-700 bg-emerald-50 border-emerald-200",
       isExpiringSoon: false,
       isExpired: false,
