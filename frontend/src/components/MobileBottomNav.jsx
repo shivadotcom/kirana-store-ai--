@@ -17,6 +17,7 @@ import {
   Users,
   Bike,
 } from "lucide-react";
+import { canAccessTab } from "../utils/roles";
 
 export default function MobileBottomNav({
   activeTab,
@@ -24,6 +25,7 @@ export default function MobileBottomNav({
   restockCount = 0,
   onOpenLogSale,
   onOpenRewardsModal,
+  activeRole = "owner",
   canInstallPwa = false,
   onInstallPwa,
   onLogout,
@@ -39,7 +41,7 @@ export default function MobileBottomNav({
     { id: "customers", label: "Customers & CRM", desc: "Hero VIPs & Khata", icon: Users },
     { id: "insights", label: "Smart Insights", desc: "AI store tips", icon: Sparkles },
     { id: "settings", label: "Settings", desc: "Store profile & languages", icon: Settings },
-  ];
+  ].filter((item) => canAccessTab(activeRole, item.id));
 
   return (
     <>

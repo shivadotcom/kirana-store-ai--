@@ -67,6 +67,8 @@ import CustomerStorefrontView from "./components/CustomerStorefrontView";
 import CustomersView, { getTransactionRating } from "./components/CustomersView";
 import DeliveriesView from "./components/DeliveriesView";
 import ShopOnboardingModal from "./components/ShopOnboardingModal";
+import RoleSwitchModal from "./components/RoleSwitchModal";
+import { canAccessTab, getDefaultTabForRole, canViewCost, canDelete } from "./utils/roles";
 import {
   readLocalDeliveries,
   saveLocalDelivery,
@@ -109,6 +111,15 @@ export default function App() {
   const [deliveriesSyncError, setDeliveriesSyncError] = useState("");
   const [inboundLog, setInboundLog] = useState([]);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [activeRole, setActiveRole] = useState(() => {
+    try {
+      const saved = localStorage.getItem("kiranastock_active_role_v1");
+      return saved === "staff" || saved === "rider" ? saved : "owner";
+    } catch {
+      return "owner";
+    }
+  });
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("login");
@@ -1161,6 +1172,19 @@ export default function App() {
     });
   };
 
+  const handleSwitchRole = (nextRole) => {
+    setActiveRole(nextRole);
+    try {
+      localStorage.setItem("kiranastock_active_role_v1", nextRole);
+    } catch {}
+    if (!canAccessTab(nextRole, activeTab)) {
+      setActiveTab(getDefaultTabForRole(nextRole));
+    }
+    showToast(
+      `Switched to ${nextRole === "owner" ? "Owner" : nextRole === "staff" ? "Staff / Counter" : "Delivery Boy"} mode!`
+    );
+  };
+
   // Live subscription to incoming storefront delivery orders
   useEffect(() => {
     if (!user?.uid) {
@@ -1592,6 +1616,7 @@ export default function App() {
         activeDeliveryCount={
           incomingOrders.filter((o) => o.status !== "delivered" && o.status !== "cancelled").length
         }
+        activeRole={activeRole}
         targetDays={targetDays}
         currentLanguage={currentLanguage}
         t={t}
@@ -1621,13 +1646,33 @@ export default function App() {
           setActiveTab={setActiveTab}
           gamification={gamification}
           onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+          activeRole={activeRole}
+          onOpenRoleSwitcher={() => setIsRoleModalOpen(true)}
           userEmail={user?.email || ""}
           onLogout={handleLogout}
         />
 
         {/* Dynamic Main Workspace View */}
         <main className="flex-1 p-4 sm:p-5 lg:p-6 pb-28 sm:pb-28 lg:pb-6 min-w-0">
-          {activeTab === "dashboard" && (
+          {!canAccessTab(activeRole, activeTab) && (
+            <div className="p-6 rounded-2xl bg-white border border-slate-200 text-center space-y-3 max-w-md mx-auto mt-8">
+              <div className="text-base font-bold text-slate-900">
+                Restricted for {activeRole === "rider" ? "Delivery Boy" : "Staff"}
+              </div>
+              <p className="text-xs text-slate-500">
+                Switch back to Owner mode using your Owner PIN to access this section.
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsRoleModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Switch Role (Owner PIN)
+              </button>
+            </div>
+          )}
+
+          {canAccessTab(activeRole, "dashboard") && activeTab === "dashboard" && (
             <DashboardView
               summary={summary}
               predictions={predictions}
@@ -1657,7 +1702,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "inventory" && (
+          {canAccessTab(activeRole, "inventory") && activeTab === "inventory" && (
             <InventoryView
               products={products}
               predictions={predictions}
@@ -1687,7 +1732,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "sales" && (
+          {canAccessTab(activeRole, "sales") && activeTab === "sales" && (
             <SalesView
               sales={sales}
               products={products}
@@ -1706,7 +1751,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "predictor" && (
+          {canAccessTab(activeRole, "predictor") && activeTab === "predictor" && (
             <PredictorView
               predictions={predictions}
               targetDays={targetDays}
@@ -1716,7 +1761,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "restock" && (
+          {canAccessTab(activeRole, "restock") && activeTab === "restock" && (
             <RestockView
               predictions={predictions}
               orders={orders}
@@ -1730,7 +1775,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "suppliers" && (
+          {canAccessTab(activeRole, "suppliers") && activeTab === "suppliers" && (
             <SuppliersView
               suppliers={suppliers}
               onAddSupplier={handleAddSupplier}
@@ -1742,7 +1787,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "deliveries" && (
+          {canAccessTab(activeRole, "deliveries") && activeTab === "deliveries" && (
             <DeliveriesView
               orders={incomingOrders}
               profile={profile}
@@ -1753,7 +1798,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "customers" && (
+          {canAccessTab(activeRole, "customers") && activeTab === "customers" && (
             <CustomersView
               customers={customers}
               profile={profile}
@@ -1764,7 +1809,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "insights" && (
+          {canAccessTab(activeRole, "insights") && activeTab === "insights" && (
             <InsightsView
               insights={insights}
               predictions={predictions}
@@ -1774,7 +1819,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "settings" && (
+          {canAccessTab(activeRole, "settings") && activeTab === "settings" && (
             <SettingsView
               profile={profile}
               userUid={user?.uid || ""}
@@ -1803,6 +1848,7 @@ export default function App() {
           setIsLogSaleModalOpen(true);
         }}
         onOpenRewardsModal={() => setIsRewardsModalOpen(true)}
+        activeRole={activeRole}
         canInstallPwa={Boolean(deferredInstallPrompt)}
         onInstallPwa={handleInstallPwa}
         onLogout={handleLogout}
@@ -1820,6 +1866,17 @@ export default function App() {
       )}
 
       {/* 4. Modals */}
+        <RoleSwitchModal
+          open={isRoleModalOpen}
+          onClose={() => setIsRoleModalOpen(false)}
+          activeRole={activeRole}
+          profile={profile}
+          onSwitchRole={handleSwitchRole}
+          onOpenSettings={() => {
+            if (activeRole === "owner") setActiveTab("settings");
+          }}
+        />
+
       <ShopOnboardingModal
         open={isOnboardingOpen}
         onClose={() => {

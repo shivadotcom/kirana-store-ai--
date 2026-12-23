@@ -7,8 +7,10 @@ import {
   Flame,
   Trophy,
   LogOut,
+  ShieldCheck,
 } from "lucide-react";
 import { getLevelInfo } from "../utils/gamification";
+import { getRoleMeta } from "../utils/roles";
 
 export default function Header({
   profile,
@@ -24,6 +26,8 @@ export default function Header({
   setActiveTab,
   gamification = { xp: 340, streak: 5 },
   onOpenRewardsModal,
+  activeRole = "owner",
+  onOpenRoleSwitcher,
   userEmail = "",
   onLogout,
 }) {
@@ -140,6 +144,21 @@ export default function Header({
               <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
               <span className="hidden sm:inline">Urgent Restock</span>
             </button>
+
+            {/* Active Role Switcher Pill (Owner / Staff / Rider) */}
+            {onOpenRoleSwitcher && (
+              <button
+                type="button"
+                onClick={onOpenRoleSwitcher}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                  getRoleMeta(activeRole).badgeCls
+                }`}
+                title="Switch between Owner, Staff, and Delivery Boy mode"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{getRoleMeta(activeRole).shortLabel}</span>
+              </button>
+            )}
 
             {/* Log Sale button (dark emerald - hidden on xs mobile because MobileBottomNav has + Sale) */}
             <button

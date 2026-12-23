@@ -14,6 +14,7 @@ import {
   Users,
   Bike,
 } from "lucide-react";
+import { canAccessTab } from "../utils/roles";
 
 export default function Sidebar({
   activeTab,
@@ -21,6 +22,7 @@ export default function Sidebar({
   restockCount,
   deliveryRiskCount,
   activeDeliveryCount = 0,
+  activeRole = "owner",
   targetDays,
   currentLanguage = "en",
   t = (key) => key,
@@ -92,7 +94,7 @@ export default function Sidebar({
       subLabel: "Profile • Store • Preferences",
       icon: Settings,
     },
-  ];
+  ].filter((item) => canAccessTab(activeRole, item.id));
 
   return (
     <aside className="hidden lg:flex w-64 bg-[#0d1527] text-slate-300 flex-col shrink-0 min-h-screen border-r border-slate-800/80 z-20">

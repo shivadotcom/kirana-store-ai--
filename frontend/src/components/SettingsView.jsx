@@ -153,6 +153,8 @@ export default function SettingsView({
     storeClosedMessage: "",
     storeReopenNote: "",
     ownerPin: "1234",
+    staffPin: "",
+    riderPin: "",
     ...profile,
   });
   const [locatingShop, setLocatingShop] = useState(false);
@@ -557,28 +559,65 @@ export default function SettingsView({
             />
           </div>
 
-          {/* Owner Anti-Theft Security PIN */}
-          <div className="w-full min-w-0 p-3.5 sm:p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-                <span className="break-words">Owner Security PIN</span>
+          {/* Owner Anti-Theft Security PIN & Optional Staff/Rider PINs */}
+          <div className="w-full min-w-0 p-3.5 sm:p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span className="break-words">Owner Security PIN</span>
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5 break-words">
+                  Required before editing/voiding bills or unlocking Owner mode. Change default <code>1234</code> before enabling Staff or Rider mode.
+                </p>
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5 break-words">
-                Required before editing or voiding any bill. Default is <code>1234</code> — change it to your secret PIN.
-              </p>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={formData.ownerPin ?? "1234"}
+                onChange={(e) =>
+                  setFormData({ ...formData, ownerPin: e.target.value.replace(/[^0-9]/g, "") })
+                }
+                placeholder="4-digit PIN"
+                className="w-full sm:w-32 px-3 py-2.5 text-sm sm:text-xs font-bold tracking-widest text-center bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
+              />
             </div>
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={formData.ownerPin ?? "1234"}
-              onChange={(e) =>
-                setFormData({ ...formData, ownerPin: e.target.value.replace(/[^0-9]/g, "") })
-              }
-              placeholder="4-digit PIN"
-              className="w-full sm:w-32 px-3 py-2.5 text-sm sm:text-xs font-bold tracking-widest text-center bg-white border border-amber-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 shrink-0"
-            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-amber-200/70">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Staff / Counter PIN (Optional)
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={formData.staffPin ?? ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, staffPin: e.target.value.replace(/[^0-9]/g, "") })
+                  }
+                  placeholder="Optional 4-digit PIN"
+                  className="w-full px-3 py-2 text-xs font-bold tracking-widest text-center bg-white border border-amber-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Delivery Boy PIN (Optional)
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={formData.riderPin ?? ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, riderPin: e.target.value.replace(/[^0-9]/g, "") })
+                  }
+                  placeholder="Optional 4-digit PIN"
+                  className="w-full px-3 py-2 text-xs font-bold tracking-widest text-center bg-white border border-amber-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Free Local Delivery Configuration */}
