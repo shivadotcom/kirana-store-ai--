@@ -998,7 +998,7 @@ export default function App() {
 
   // Auto-open 3-step onboarding once for brand-new stores with < 5 stocks
   useEffect(() => {
-    if (!user || cloudSyncing) return;
+    if (!user || cloudLoading) return;
     const dismissedKey = `kiranastock_onboarding_dismissed_${user.uid}`;
     if (
       !profile?.onboardingCompleted &&
@@ -1007,7 +1007,7 @@ export default function App() {
     ) {
       setIsOnboardingOpen(true);
     }
-  }, [user?.uid, cloudSyncing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.uid, cloudLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleQuickAddCatalogProduct = (sku) => {
     const today = new Date().toISOString().split("T")[0];
