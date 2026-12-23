@@ -379,34 +379,30 @@ export default function InventoryView({
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* Product Name & Category */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                          <span>{item.name}</span>
-                          {pred.isFastExpirable && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-200 inline-flex items-center gap-0.5">
-                              <Zap className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
-                              <span>Fast Expirable</span>
-                            </span>
-                          )}
+                      {/* Product Name & Category (Clean, minimal pills) */}
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900 leading-snug">
+                          {item.name}
+                        </div>
+                        <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                          <span className="text-[10px] text-slate-500">{item.category}</span>
                           {(() => {
                             const sellable = getSellableStock(item);
                             return sellable > 0 ? (
                               <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                Online: Live ({sellable})
+                                Live ({sellable})
                               </span>
                             ) : (
                               <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                Online: OOS / Blocked
+                                OOS
                               </span>
                             );
                           })()}
-                        </div>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium">
-                            {item.category}
-                          </span>
-                          <span className="text-[10px] text-slate-400">({item.unit})</span>
+                          {pred.isFastExpirable && (
+                            <span title="Fast Expirable" className="text-amber-600 inline-flex items-center">
+                              <Zap className="w-3 h-3 fill-amber-400" />
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -459,46 +455,34 @@ export default function InventoryView({
                         )}
                       </td>
 
-                      {/* Expiry & Barcode */}
-                      <td className="py-3 px-3">
-                        <div className="space-y-0.5">
-                          {pred.expiryInfo && pred.expiryInfo.status !== "none" ? (
+                      {/* Expiry & Lot (Clean) */}
+                      <td className="py-2.5 px-2.5">
+                        <div className="space-y-1">
+                          {pred.expiryInfo && pred.expiryInfo.status !== "none" && (
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border ${pred.expiryInfo.colorClass}`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border whitespace-nowrap ${pred.expiryInfo.colorClass}`}
                             >
-                              <Calendar className="w-2.5 h-2.5" />
-                              <span>{pred.expiryInfo.badge}</span>
+                              {pred.expiryInfo.badge}
                             </span>
-                          ) : null}
-
-                          {pred.clearanceDeficit > 0 && (
-                            <div className="text-[10px] text-rose-600 font-bold">
-                              ⚠️ Spoilage Risk: {pred.clearanceDeficit} {item.unit}
-                            </div>
                           )}
-
-                          {/* FEFO Batch Indicator */}
                           <div>
                             <button
                               onClick={() => onOpenFefoModal(item)}
-                              className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
+                              className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors cursor-pointer whitespace-nowrap ${
                                 pred.hasMultipleBatches
                                   ? "text-purple-800 bg-purple-50 hover:bg-purple-100 border-purple-200"
-                                  : "text-slate-500 bg-slate-50 hover:bg-slate-100 border-slate-200"
+                                  : "text-slate-600 bg-slate-50 hover:bg-slate-100 border-slate-200"
                               }`}
-                              title="Click to view FEFO Batches and shelf guide"
+                              title="Manage FEFO / FIFO lots"
                             >
                               <Layers className="w-2.5 h-2.5 text-purple-600" />
-                              <span>{pred.batches ? `${pred.batches.filter(b => b.quantity > 0).length} FEFO Batch` : "FEFO"}</span>
+                              <span>
+                                {pred.batches
+                                  ? `${pred.batches.filter((b) => b.quantity > 0).length} Lot${pred.batches.filter((b) => b.quantity > 0).length === 1 ? "" : "s"}`
+                                  : "Lots"}
+                              </span>
                             </button>
                           </div>
-
-                          {item.barcode && (
-                            <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
-                              <Barcode className="w-3 h-3 text-slate-400" />
-                              <span>{item.barcode}</span>
-                            </div>
-                          )}
                         </div>
                       </td>
 

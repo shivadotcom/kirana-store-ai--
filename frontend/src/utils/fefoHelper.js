@@ -48,7 +48,50 @@ export function normalizeBatches(product) {
     ];
   }
 
-  return batches.sort(compareBatchesFefoFifo);
+  // Auto-consolidate any existing duplicate lots with the exact same batchNo + expiryDate
+  // (keeps oldest receivedDate for FIFO and weighted average purchasePrice).
+  const mergedMap = new Map();
+  batches.forEach((b) => {
+    const cleanNo = String(b?.batchNo || "").trim();
+    const cleanExp = b?.expiryDate ? String(b.expiryDate).slice(0, 10) : "";
+    const key = `${cleanNo.toLowerCase()}::${cleanExp}`;
+    const qty = Math.max(0, Number(b?.quantity) || 0);
+    const cost = Number(b?.purchasePrice) || Number(product.purchasePrice) || 0;
+    const rec = b?.receivedDate ? String(b.receivedDate).slice(0, 10) : "";
+
+    if (!mergedMap.has(key)) {
+      mergedMap.set(key, {
+        ...b,
+        batchNo: cleanNo || "LOT-01",
+        expiryDate: cleanExp,
+        quantity: qty,
+        purchasePrice: cost,
+        receivedDate: rec,
+      });
+    } else {
+      const existing = mergedMap.get(key);
+      const totalQty = existing.quantity + qty;
+      const weightedCost =
+        totalQty > 0
+          ? Math.round(((existing.quantity * existing.purchasePrice + qty * cost) / totalQty) * 100) / 100
+          : existing.purchasePrice;
+      const earliestRec =
+        existing.receivedDate && rec
+          ? existing.receivedDate <= rec
+            ? existing.receivedDate
+            : rec
+          : existing.receivedDate || rec;
+      mergedMap.set(key, {
+        ...existing,
+        quantity: totalQty,
+        purchasePrice: weightedCost,
+        receivedDate: earliestRec,
+        quarantined: Boolean(existing.quarantined && b?.quarantined),
+      });
+    }
+  });
+
+  return Array.from(mergedMap.values()).sort(compareBatchesFefoFifo);
 }
 
 /**

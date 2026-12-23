@@ -89,65 +89,48 @@ export default function FefoBatchModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-purple-100 text-purple-800">
-              <Layers className="w-5 h-5 text-purple-700" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Mobile-First Header (zero horizontal overflow) */}
+        <div className="flex items-start justify-between gap-2 px-4 py-3.5 border-b border-slate-100 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <div className="p-2 rounded-xl bg-purple-100 text-purple-800 shrink-0">
+              <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-purple-700" />
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-base font-bold text-slate-900">
-                  FEFO Batch &amp; Expiry Manager
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center flex-wrap gap-1.5">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
+                  FEFO Batch Manager
                 </h3>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">
-                  First Expired, First Out
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 whitespace-nowrap">
+                  FEFO + FIFO
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-medium truncate max-w-xs sm:max-w-sm">
-                {product.name} (Total Stock: {product.currentStock} {product.unit})
+              <p className="text-[11px] sm:text-xs text-slate-500 font-medium break-words mt-0.5">
+                {product.name} • <b>{product.currentStock} {product.unit}</b>
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Compact Expired Stock Strip */}
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-3.5 space-y-3">
+
+        {/* Single Compact Status Strip (only when expired) */}
         {guidance.expiredBatches && guidance.expiredBatches.length > 0 && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span className="font-semibold text-rose-900 truncate">
-                {guidance.allExpired
-                  ? "All lots expired — pull off-shelf for supplier return / write-off"
-                  : `${guidance.expiredBatches.length} expired lot(s) — move off-shelf for RTV / write-off`}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Compact Near-Expiry Strip (Category / Product-Aware) */}
-        {guidance.nearExpiryBatches && guidance.nearExpiryBatches.length > 0 && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="font-semibold truncate">
-              {guidance.nearExpiryBatches.length} near-expiry lot(s) ({guidance.nearExpiryBatches[0].expiryInfo.thresholdLabel}) — clear soon or check supplier return window
+          <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2 text-xs text-rose-900">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span className="font-semibold leading-snug">
+              {guidance.allExpired
+                ? "All expired — pull off-shelf (RTV / write-off)"
+                : `${guidance.expiredBatches.length} expired lot(s) — pull off-shelf`}
             </span>
-          </div>
-        )}
-
-        {/* FEFO Shelf Guidance (fresh stock only) */}
-        {!guidance.allExpired && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-900">
-            <span className="font-bold">Shelf order:</span>{" "}
-            <span className="text-purple-800">{guidance.shelfAdvice}</span>
           </div>
         )}
 
@@ -164,11 +147,11 @@ export default function FefoBatchModal({
             </button>
           </div>
 
-          {/* Add New Batch Form */}
+          {/* Add New Batch Form (mobile-first single column -> 3 cols on sm+) */}
           {showAddForm && (
-            <form onSubmit={handleAddBatchSubmit} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+            <form onSubmit={handleAddBatchSubmit} className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2.5">
               <div className="font-bold text-slate-800 text-xs">Register Incoming Batch</div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Batch / Lot No.</label>
                   <input
@@ -330,12 +313,13 @@ export default function FefoBatchModal({
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-          <span>Customer sales automatically deduct from the earliest expiry batch first.</span>
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs"
+            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
           >
             Done
           </button>
