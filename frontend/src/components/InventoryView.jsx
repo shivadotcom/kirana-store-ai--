@@ -164,30 +164,30 @@ export default function InventoryView({
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
           <button
             onClick={onOpenClearanceRadar}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold text-xs shadow-2xs transition-colors cursor-pointer"
-            title="Open Fast-Expirable Clearance Radar for Milk, Bread, Chaas"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold text-xs shadow-2xs transition-colors cursor-pointer shrink-0"
+            title="Fast-expirable Clearance Radar (Milk, Bread, Chaas)"
           >
-            <Zap className="w-4 h-4 text-amber-600 fill-amber-500 animate-pulse" />
-            <span>Clearance Radar (दूध/ब्रेड)</span>
+            <Zap className="w-3.5 h-3.5 text-amber-600 fill-amber-500" />
+            <span>Clearance</span>
           </button>
 
           {onOpenScanGrn && (
             <button
               onClick={onOpenScanGrn}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold text-xs sm:text-sm shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold text-xs shadow-2xs transition-all cursor-pointer shrink-0"
               title="Rapid barcode scan inbound queue (GRN)"
             >
-              <ScanBarcode className="w-4 h-4 text-emerald-700" />
+              <ScanBarcode className="w-3.5 h-3.5 text-emerald-700" />
               <span>Scan GRN</span>
             </button>
           )}
 
           <button
             onClick={onOpenAddProduct}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add New Product</span>
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Stock</span>
           </button>
         </div>
       </div>
@@ -231,38 +231,38 @@ export default function InventoryView({
           .reduce((acc, p) => acc + Math.max(0, Number(p.currentStock) || 0) * (Number(p.purchasePrice) || 0), 0);
         const sellableVal = Math.max(0, totalCostVal - expiredVal);
         return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total Stock Value</div>
-              <div className="text-base font-black text-slate-900 mt-0.5">{formatINR(totalCostVal)}</div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/90">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total Value</div>
+              <div className="text-sm sm:text-base font-black text-slate-900">{formatINR(totalCostVal)}</div>
             </div>
-            <div className="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200/80">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Sellable Value</div>
-              <div className="text-base font-black text-emerald-800 mt-0.5">{formatINR(sellableVal)}</div>
+            <div className="bg-emerald-50/70 rounded-xl px-3 py-2 border border-emerald-200/80">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Sellable</div>
+              <div className="text-sm sm:text-base font-black text-emerald-800">{formatINR(sellableVal)}</div>
             </div>
-            <div className="bg-amber-50/70 rounded-2xl p-3.5 border border-amber-200/80">
+            <div className="bg-amber-50/70 rounded-xl px-3 py-2 border border-amber-200/80">
               <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">Expiring Soon</div>
-              <div className="text-base font-black text-amber-800 mt-0.5">{formatINR(expiringSoonVal)}</div>
+              <div className="text-sm sm:text-base font-black text-amber-800">{formatINR(expiringSoonVal)}</div>
             </div>
-            <div className="bg-rose-50/70 rounded-2xl p-3.5 border border-rose-200/80">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-700">Expired / Unsellable</div>
-              <div className="text-base font-black text-rose-700 mt-0.5">{formatINR(expiredVal)}</div>
+            <div className="bg-rose-50/70 rounded-xl px-3 py-2 border border-rose-200/80">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-700">Expired</div>
+              <div className="text-sm sm:text-base font-black text-rose-700">{formatINR(expiredVal)}</div>
             </div>
           </div>
         );
       })()}
 
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           {/* Search Box */}
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search by product, category, supplier..."
+              placeholder="Search product, barcode, supplier..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
             />
           </div>
 
@@ -271,11 +271,11 @@ export default function InventoryView({
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all capitalize"
+              className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all capitalize"
             >
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat === "all" ? "All Categories (सभी श्रेणियां)" : cat}
+                  {cat === "all" ? "All Categories" : cat}
                 </option>
               ))}
             </select>
@@ -286,14 +286,14 @@ export default function InventoryView({
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all"
+              className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all"
             >
-              <option value="all">All Stock Statuses (सभी स्थिति)</option>
-              <option value="critical">Critical / Runout Risk (खतरे में)</option>
-              <option value="expiring">⚠️ Expiring Soon / Expired (एक्सपायरी पास)</option>
-              <option value="reorder">Reorder Needed (ऑर्डर ज़रूरी)</option>
-              <option value="healthy">Optimal Stock (संतोषजनक)</option>
-              <option value="overstocked">Overstocked (अतिरिक्त स्टॉक)</option>
+              <option value="all">All Statuses</option>
+              <option value="critical">Critical / Runout</option>
+              <option value="expiring">Expiring / Expired</option>
+              <option value="reorder">Reorder Needed</option>
+              <option value="healthy">Healthy Stock</option>
+              <option value="overstocked">Overstocked</option>
             </select>
           </div>
 
@@ -302,37 +302,29 @@ export default function InventoryView({
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all"
+              className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white text-slate-700 transition-all"
             >
-              <option value="urgency">Sort by Restock Urgency</option>
-              <option value="fefo">Sort by FEFO (Earliest Expiry First)</option>
-              <option value="stock_asc">Sort by Lowest Stock First</option>
-              <option value="value">Sort by Inventory Value (₹)</option>
-              <option value="name">Sort by Product Name (A-Z)</option>
+              <option value="urgency">Sort: Urgency</option>
+              <option value="fefo">Sort: FEFO (Expiry First)</option>
+              <option value="stock_asc">Sort: Lowest Stock</option>
+              <option value="value">Sort: Stock Value (₹)</option>
+              <option value="name">Sort: Name (A-Z)</option>
             </select>
           </div>
         </div>
 
-        {/* Quick Summary Pill Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Showing <b>{isFiltering || showAll ? filteredProducts.length : Math.min(10, filteredProducts.length)}</b> of {filteredProducts.length} matching products
-            </span>
-            <span className="text-slate-300">•</span>
-            <span className="text-emerald-700 font-medium">
-              {isFiltering
-                ? "Showing search results"
-                : "Search by name, SKU, or barcode to find any item"}
-            </span>
-          </div>
+        {/* Compact Count Bar */}
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-500">
+          <span>
+            Showing <b>{isFiltering || showAll ? filteredProducts.length : Math.min(10, filteredProducts.length)}</b> / {filteredProducts.length} items
+          </span>
           {!isFiltering && filteredProducts.length > 10 && (
             <button
               type="button"
               onClick={() => setShowAll(!showAll)}
-              className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+              className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
             >
-              {showAll ? "Show top 10 only" : `Show all (${filteredProducts.length})`}
+              {showAll ? "Top 10" : `Show all (${filteredProducts.length})`}
             </button>
           )}
         </div>
@@ -344,13 +336,13 @@ export default function InventoryView({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
               <tr>
-                <th className="py-3 px-4">Product &amp; Category</th>
-                <th className="py-3 px-3">Current Stock</th>
-                <th className="py-3 px-3">Price &amp; Margin</th>
-                <th className="py-3 px-3">Health Status</th>
-                <th className="py-3 px-3">Expiry &amp; Barcode</th>
-                <th className="py-3 px-3">Supplier</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-2.5 px-3">Product</th>
+                <th className="py-2.5 px-2.5">Stock</th>
+                <th className="py-2.5 px-2.5">Price</th>
+                <th className="py-2.5 px-2.5">Status</th>
+                <th className="py-2.5 px-2.5">Expiry / Lot</th>
+                <th className="py-2.5 px-2.5">Supplier</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
