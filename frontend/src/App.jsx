@@ -72,6 +72,7 @@ import { canAccessTab, getDefaultTabForRole, canViewCost, canDelete } from "./ut
 import {
   readLocalDeliveries,
   saveLocalDelivery,
+  generateOrderId,
 } from "./utils/deliveryHelper";
 import {
   readInboundLog,
@@ -95,6 +96,7 @@ import {
   clearAllCloudCollections,
   seedSampleStoreCloud,
   subscribeIncomingOrders,
+  submitIncomingOrder,
   updateIncomingOrder,
 } from "./utils/firestoreSync";
 
@@ -708,6 +710,60 @@ export default function App() {
         .forEach((changedProd) => syncProduct(user.uid, changedProd).catch(console.error));
     }
 
+    // Push in-store POS Home Delivery orders into the unified Deliveries queue
+    // Tagged syncedToSales/Crm/Stock=true so marking Delivered never double-counts.
+    if (cleanSaleData.deliveryType === "home_delivery") {
+      const storeKey = user?.uid || "local";
+      const posOrderId = generateOrderId(storeKey, "POS");
+      const mode = String(cleanSaleData.paymentMode || "Cash");
+      const isKhata = mode.toLowerCase() === "khata";
+      const matchedCust = resolvedCustomerId
+        ? customers.find((c) => c.id === resolvedCustomerId)
+        : null;
+      const nowIso = new Date().toISOString();
+      const posDeliveryOrder = {
+        id: posOrderId,
+        orderId: posOrderId,
+        channel: "pos",
+        source: "pos_delivery",
+        billGroupId,
+        status: "new",
+        customerName: resolvedCustomerName || "Walk-in Customer",
+        customerPhone: newCustomer?.phone || matchedCust?.phone || "",
+        customerAddress:
+          cleanSaleData.deliveryNote || newCustomer?.address || matchedCust?.address || "",
+        items: saleItems.map((i) => ({
+          id: i.productId,
+          productId: i.productId,
+          name: i.productName,
+          quantity: Number(i.quantity) || 1,
+          price: Number(i.sellingPrice) || 0,
+        })),
+        subtotal: Number(cleanSaleData.totalAmount) || 0,
+        deliveryFee: 0,
+        handlingFee: 0,
+        grandTotal: Number(cleanSaleData.totalAmount) || 0,
+        paymentPref: isKhata ? "Khata (Due)" : `${mode} (Paid at Counter)`,
+        paymentStatus: isKhata ? "khata" : "collected",
+        committedMinutes: Number(profile?.deliveryTimeMinutes || 15),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        // Already posted by POS — prevent double-counting in syncDeliveredOrdersToCore
+        syncedToSales: true,
+        syncedToCrm: true,
+        syncedToInventory: true,
+      };
+      saveLocalDelivery(storeKey, posDeliveryOrder);
+      setIncomingOrders((prev) => [
+        posDeliveryOrder,
+        ...prev.filter((o) => (o.orderId || o.id) !== posOrderId),
+      ]);
+      if (user) {
+        submitIncomingOrder(user.uid, posDeliveryOrder).catch(() => {});
+      }
+      showToast(`Sent #${posOrderId} to Deliveries queue (${isKhata ? "Khata Due" : `Paid ${mode}`})!`, "info");
+    }
+
     // Gamification: Award XP per sale, evaluate daily milestones (5, 10, 20, 50) & revenue growth
     const todayStr = new Date().toISOString().split("T")[0];
     const yest = new Date();
@@ -1255,6 +1311,7 @@ export default function App() {
     const eligible = (ordersToSync || []).filter(
       (o) =>
         o &&
+        o.channel !== "pos" &&
         o.status === "delivered" &&
         (!o.syncedToSales || !o.syncedToCrm || !o.syncedToInventory)
     );

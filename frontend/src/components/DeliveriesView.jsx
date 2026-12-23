@@ -435,6 +435,15 @@ export default function DeliveriesView({
                         #{order.orderId || order.id}
                       </span>
                       <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          order.channel === "pos"
+                            ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                            : "bg-teal-50 text-teal-700 border-teal-200"
+                        }`}
+                      >
+                        {order.channel === "pos" ? "IN-STORE POS" : "ONLINE"}
+                      </span>
+                      <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusInfo.cls}`}
                       >
                         {statusInfo.label}
@@ -477,6 +486,10 @@ export default function DeliveriesView({
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
                         {isPaid ? "Refund Needed" : "No Payment Due"}
                       </span>
+                    ) : order.paymentStatus === "khata" ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                        KHATA (Due on Ledger)
+                      </span>
                     ) : (
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -485,7 +498,11 @@ export default function DeliveriesView({
                             : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {isPaid ? "Payment Collected ✓" : `Payment Pending (${order.paymentPref || "COD"})`}
+                        {isPaid
+                          ? order.channel === "pos"
+                            ? `PAID (${order.paymentPref || "Counter"}) ✓`
+                            : "Payment Collected ✓"
+                          : `Payment Pending (${order.paymentPref || "COD"})`}
                       </span>
                     )}
                   </div>

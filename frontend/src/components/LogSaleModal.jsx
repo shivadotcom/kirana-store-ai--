@@ -35,12 +35,51 @@ export default function LogSaleModal({
   const [deliveryLandmark, setDeliveryLandmark] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [customerLookup, setCustomerLookup] = useState("");
+  const [custListOpen, setCustListOpen] = useState(false);
   const [addingNewCust, setAddingNewCust] = useState(false);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
   const [newCustAddress, setNewCustAddress] = useState("");
   const [newCustLandmark, setNewCustLandmark] = useState("");
   const [error, setError] = useState("");
+
+  const normPhone10 = (val) => {
+    const digits = String(val || "").replace(/\D/g, "");
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  };
+
+  const duplicateCustomer = useMemo(() => {
+    const p = normPhone10(newCustPhone);
+    if (p.length < 10) return null;
+    return customers.find((c) => normPhone10(c.phone) === p) || null;
+  }, [newCustPhone, customers]);
+
+  const matchedCustomers = useMemo(() => {
+    const raw = customerLookup.trim().toLowerCase();
+    const digits = raw.replace(/\D/g, "");
+    if (!raw) return customers.slice(0, 6);
+    return customers
+      .filter((c) => {
+        const nameMatch = (c.name || "").toLowerCase().includes(raw);
+        const phoneDigits = String(c.phone || "").replace(/\D/g, "");
+        const phoneMatch = digits.length >= 2 && phoneDigits.includes(digits);
+        return nameMatch || phoneMatch;
+      })
+      .slice(0, 8);
+  }, [customerLookup, customers]);
+
+  const selectExistingCustomer = (cust) => {
+    if (!cust) return;
+    setSelectedCustomerId(cust.id);
+    setAddingNewCust(false);
+    setCustListOpen(false);
+    setCustomerLookup("");
+    setNewCustPhone("");
+    setNewCustName("");
+    setError("");
+    if (cust.address) setDeliveryNote(cust.address);
+    if (cust.landmark) setDeliveryLandmark(cust.landmark);
+  };
 
   const freeDeliveryEnabled = profile?.freeDeliveryEnabled ?? true;
   const freeDeliveryMin = Number(profile?.freeDeliveryMinAmount ?? 200);
@@ -239,6 +278,12 @@ export default function LogSaleModal({
     }
     if (!paymentMode) {
       setError("Please select a Payment Method (UPI / Cash / Khata)");
+      return;
+    }
+    if (addingNewCust && duplicateCustomer) {
+      setError(
+        `Phone ${duplicateCustomer.phone} already exists (${duplicateCustomer.name}). Select the existing customer instead.`
+      );
       return;
     }
 
@@ -626,7 +671,7 @@ export default function LogSaleModal({
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                     }`}
                   >
-                    🚲 {freeDeliveryRadius}m Delivery (₹0)
+                    🚲 Home Delivery
                   </button>
                 </div>
 
@@ -679,90 +724,165 @@ export default function LogSaleModal({
               </div>
 
               {addingNewCust ? (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="tel"
-                    value={newCustPhone}
-                    onChange={(e) => setNewCustPhone(e.target.value)}
-                    placeholder="Phone (Unique ID) *"
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                  />
-                  <input
-                    type="text"
-                    value={newCustName}
-                    onChange={(e) => setNewCustName(e.target.value)}
-                    placeholder="Customer Name *"
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                  />
-                  <input
-                    type="text"
-                    value={newCustAddress}
-                    onChange={(e) => setNewCustAddress(e.target.value)}
-                    placeholder="House / Flat / Gali"
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                  />
-                  <input
-                    type="text"
-                    value={newCustLandmark}
-                    onChange={(e) => setNewCustLandmark(e.target.value)}
-                    placeholder="Landmark"
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                  />
-                </div>
-              ) : (
-                <div className={customers.length > 0 ? "grid grid-cols-1 sm:grid-cols-2 gap-1.5" : ""}>
-                  {customers.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="tel"
+                      value={newCustPhone}
+                      onChange={(e) => {
+                        setNewCustPhone(e.target.value);
+                        setError("");
+                      }}
+                      placeholder="10-digit Phone (Unique) *"
+                      className={`px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl ${
+                        duplicateCustomer
+                          ? "border-rose-400 bg-rose-50/60 focus:ring-2 focus:ring-rose-400"
+                          : "border-slate-200 focus:ring-2 focus:ring-emerald-500"
+                      }`}
+                    />
                     <input
                       type="text"
-                      value={customerLookup}
-                      onChange={(e) => {
-                        const q = e.target.value;
-                        setCustomerLookup(q);
-                        const digits = q.replace(/\D/g, "");
-                        if (digits.length >= 4) {
-                          const exactOrFirst = customers.find((c) =>
-                            (c.phone || "").replace(/\D/g, "").includes(digits)
-                          );
-                          if (exactOrFirst) {
-                            setSelectedCustomerId(exactOrFirst.id);
-                            if (exactOrFirst.address) setDeliveryNote(exactOrFirst.address);
-                            if (exactOrFirst.landmark) setDeliveryLandmark(exactOrFirst.landmark);
-                          }
-                        }
-                      }}
-                      placeholder="🔍 Phone or name..."
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
+                      value={newCustName}
+                      onChange={(e) => setNewCustName(e.target.value)}
+                      placeholder="Customer Name *"
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                     />
+                    <input
+                      type="text"
+                      value={newCustAddress}
+                      onChange={(e) => setNewCustAddress(e.target.value)}
+                      placeholder="House / Flat / Gali"
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                    <input
+                      type="text"
+                      value={newCustLandmark}
+                      onChange={(e) => setNewCustLandmark(e.target.value)}
+                      placeholder="Landmark"
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  {duplicateCustomer && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800">
+                      <div className="min-w-0 truncate">
+                        <strong>Already exists:</strong> {duplicateCustomer.name} ({duplicateCustomer.phone})
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => selectExistingCustomer(duplicateCustomer)}
+                        className="shrink-0 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] cursor-pointer"
+                      >
+                        Use Existing →
+                      </button>
+                    </div>
                   )}
-                  <select
-                    value={selectedCustomerId}
-                    onChange={(e) => {
-                      const cid = e.target.value;
-                      setSelectedCustomerId(cid);
-                      const found = customers.find((c) => c.id === cid);
-                      if (found) {
-                        if (found.address) setDeliveryNote(found.address);
-                        if (found.landmark) setDeliveryLandmark(found.landmark);
-                      }
-                    }}
-                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
-                  >
-                    <option value="">Walk-in Customer</option>
-                    {customers
-                      .filter((c) => {
-                        if (!customerLookup.trim()) return true;
-                        const q = customerLookup.trim().toLowerCase();
-                        return (
-                          c.name.toLowerCase().includes(q) ||
-                          (c.phone || "").toLowerCase().includes(q)
-                        );
-                      })
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} {c.rating >= 5 ? "⭐" : ""} {c.phone ? `(${c.phone})` : ""}
-                        </option>
-                      ))}
-                  </select>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {selectedCustomerId ? (
+                    (() => {
+                      const sel = customers.find((c) => c.id === selectedCustomerId);
+                      return sel ? (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                          <div className="min-w-0 truncate">
+                            <span className="font-bold text-emerald-900">
+                              {sel.name} {sel.rating >= 5 ? "⭐" : ""}
+                            </span>
+                            {sel.phone && (
+                              <span className="text-emerald-700 ml-1.5 font-medium">{sel.phone}</span>
+                            )}
+                            {Number(sel.khataBalance) > 0 && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                Due ₹{sel.khataBalance}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCustomerId("");
+                              setCustomerLookup("");
+                              setCustListOpen(true);
+                            }}
+                            className="shrink-0 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                          >
+                            Change
+                          </button>
+                        </div>
+                      ) : null;
+                    })()
+                  ) : (
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={customerLookup}
+                        onFocus={() => setCustListOpen(true)}
+                        onChange={(e) => {
+                          setCustomerLookup(e.target.value);
+                          setCustListOpen(true);
+                        }}
+                        placeholder="🔍 Search phone or name (leave empty = Walk-in)"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
+                      />
+                      {custListOpen && customers.length > 0 && (
+                        <div className="mt-1 max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCustomerId("");
+                              setCustomerLookup("");
+                              setCustListOpen(false);
+                            }}
+                            className="w-full text-left px-2.5 py-2 text-xs text-slate-600 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                          >
+                            <span className="font-semibold">Walk-in Customer</span>
+                            <span className="text-[10px] text-slate-400">No CRM link</span>
+                          </button>
+                          {matchedCustomers.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => selectExistingCustomer(c)}
+                              className="w-full text-left px-2.5 py-2 text-xs hover:bg-emerald-50 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="min-w-0 truncate">
+                                <span className="font-semibold text-slate-900">
+                                  {c.name} {c.rating >= 5 ? "⭐" : ""}
+                                </span>
+                                {c.phone && (
+                                  <span className="text-slate-500 ml-1.5">{c.phone}</span>
+                                )}
+                              </div>
+                              {Number(c.khataBalance) > 0 && (
+                                <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                  Due ₹{c.khataBalance}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                          {customerLookup.trim() && matchedCustomers.length === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const raw = customerLookup.trim();
+                                const digits = raw.replace(/\D/g, "");
+                                setAddingNewCust(true);
+                                setCustListOpen(false);
+                                if (digits.length >= 6) {
+                                  setNewCustPhone(digits);
+                                } else {
+                                  setNewCustName(raw);
+                                }
+                              }}
+                              className="w-full text-left px-2.5 py-2 text-xs font-bold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              + Add “{customerLookup.trim()}” as New Customer
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
