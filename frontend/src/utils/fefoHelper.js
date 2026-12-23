@@ -4,8 +4,29 @@
 import { getExpiryStatus } from "./barcodeHelper.js";
 
 /**
+ * Sort comparator: FEFO first (earliest expiryDate), then FIFO tie-breaker (earliest receivedDate).
+ */
+export function compareBatchesFefoFifo(a, b) {
+  const aExp = a?.expiryDate ? String(a.expiryDate).slice(0, 10) : "";
+  const bExp = b?.expiryDate ? String(b.expiryDate).slice(0, 10) : "";
+  if (aExp !== bExp) {
+    if (!aExp) return 1;
+    if (!bExp) return -1;
+    return aExp.localeCompare(bExp);
+  }
+  const aRec = a?.receivedDate ? String(a.receivedDate).slice(0, 10) : "";
+  const bRec = b?.receivedDate ? String(b.receivedDate).slice(0, 10) : "";
+  if (aRec !== bRec) {
+    if (!aRec) return 1;
+    if (!bRec) return -1;
+    return aRec.localeCompare(bRec);
+  }
+  return 0;
+}
+
+/**
  * Normalizes product batches. Ensures every product has a valid batches array
- * sorted strictly by Expiry Date ascending (FEFO order).
+ * sorted strictly by FEFO (Expiry Date asc) with FIFO tie-breaker (Received Date asc).
  */
 export function normalizeBatches(product) {
   if (!product) return [];
@@ -27,14 +48,7 @@ export function normalizeBatches(product) {
     ];
   }
 
-  // Sort by expiry date ascending:
-  // Batches with earliest expiry come first (FEFO). Batches without expiry date come last.
-  return batches.sort((a, b) => {
-    if (!a.expiryDate && !b.expiryDate) return 0;
-    if (!a.expiryDate) return 1;
-    if (!b.expiryDate) return -1;
-    return new Date(a.expiryDate) - new Date(b.expiryDate);
-  });
+  return batches.sort(compareBatchesFefoFifo);
 }
 
 /**
@@ -156,29 +170,58 @@ export function deductStockFefo(product, quantityToDeduct) {
 }
 
 /**
- * Add a new restocked batch and maintain FEFO ordering.
+ * Add a restocked batch and maintain strict FEFO + FIFO ordering.
+ * If a batch with the exact same Batch/Lot No. AND Expiry Date already exists,
+ * merges quantities (with weighted average cost) instead of creating a duplicate lot.
  */
 export function addBatchFefo(product, newBatch) {
   const existingBatches = normalizeBatches(product);
+  const cleanBatchNo = String(
+    newBatch.batchNo || `LOT-${Math.floor(1000 + Math.random() * 9000)}`
+  ).trim();
+  const cleanExpiry = newBatch.expiryDate ? String(newBatch.expiryDate).slice(0, 10) : "";
+  const cleanReceived =
+    newBatch.receivedDate ? String(newBatch.receivedDate).slice(0, 10) : new Date().toISOString().split("T")[0];
+  const addQty = Math.max(0, Number(newBatch.quantity) || 0);
+  const addCost = Number(newBatch.purchasePrice) > 0 ? Number(newBatch.purchasePrice) : Number(product.purchasePrice) || 0;
 
-  const formattedBatch = {
-    id: newBatch.id || `batch-${Date.now()}`,
-    batchNo: newBatch.batchNo || `LOT-${Math.floor(1000 + Math.random() * 9000)}`,
-    quantity: Math.max(0, Number(newBatch.quantity) || 0),
-    expiryDate: newBatch.expiryDate || "",
-    receivedDate: newBatch.receivedDate || new Date().toISOString().split("T")[0],
-    purchasePrice: Number(newBatch.purchasePrice) || product.purchasePrice || 0,
-  };
+  const mergeIdx = existingBatches.findIndex(
+    (b) =>
+      String(b.batchNo || "").trim().toLowerCase() === cleanBatchNo.toLowerCase() &&
+      String(b.expiryDate || "").slice(0, 10) === cleanExpiry
+  );
 
-  const allBatches = [...existingBatches, formattedBatch].sort((a, b) => {
-    if (!a.expiryDate && !b.expiryDate) return 0;
-    if (!a.expiryDate) return 1;
-    if (!b.expiryDate) return -1;
-    return new Date(a.expiryDate) - new Date(b.expiryDate);
-  });
+  let updatedList;
+  if (mergeIdx >= 0 && addQty > 0) {
+    updatedList = existingBatches.map((b, idx) => {
+      if (idx !== mergeIdx) return b;
+      const oldQty = Math.max(0, Number(b.quantity) || 0);
+      const oldCost = Number(b.purchasePrice) || addCost;
+      const totalQty = oldQty + addQty;
+      const weightedCost = totalQty > 0 ? Math.round(((oldQty * oldCost + addQty * addCost) / totalQty) * 100) / 100 : addCost;
+      return {
+        ...b,
+        quantity: totalQty,
+        purchasePrice: weightedCost,
+        receivedDate: b.receivedDate || cleanReceived,
+      };
+    });
+  } else {
+    const formattedBatch = {
+      id: newBatch.id || `batch-${Date.now()}`,
+      batchNo: cleanBatchNo,
+      quantity: addQty,
+      expiryDate: cleanExpiry,
+      receivedDate: cleanReceived,
+      purchasePrice: addCost,
+    };
+    updatedList = [...existingBatches, formattedBatch];
+  }
+
+  const allBatches = updatedList.sort(compareBatchesFefoFifo);
 
   const newTotalStock = allBatches.reduce((acc, b) => acc + (Number(b.quantity) || 0), 0);
-  const activeBatches = allBatches.filter((b) => b.quantity > 0);
+  const activeBatches = allBatches.filter((b) => Number(b.quantity) > 0);
   const earliestExpiry = activeBatches.length > 0 ? activeBatches[0].expiryDate : "";
 
   return {
@@ -186,7 +229,7 @@ export function addBatchFefo(product, newBatch) {
     currentStock: newTotalStock,
     expiryDate: earliestExpiry,
     batches: allBatches,
-    lastRestockedDate: newBatch.receivedDate || new Date().toISOString().split("T")[0],
+    lastRestockedDate: cleanReceived,
   };
 }
 

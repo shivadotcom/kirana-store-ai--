@@ -373,48 +373,47 @@ export default function App() {
       const addCost = Number(productData.purchasePrice) || 0;
 
       if (existingDup) {
-        const newBatch = {
-          id: `batch-${existingDup.id}-${Date.now()}`,
-          batchNo:
-            productData.batchNo ||
-            (productData.barcode ? `LOT-${productData.barcode.slice(-4)}` : `LOT-${(existingDup.batches?.length || 0) + 1}`),
-          quantity: addQty,
-          expiryDate: productData.expiryDate || "",
-          receivedDate: today,
-          purchasePrice: addCost,
-        };
-        const mergedBatches = [...(existingDup.batches || []), newBatch];
-        const nextStock = (Number(existingDup.currentStock) || 0) + addQty;
-        const mergedImages =
-          Array.isArray(productData.images) && productData.images.length > 0
-            ? productData.images
-            : existingDup.images || [];
-
-        savedProd = {
+        const receivedDate = productData.receivedDate || today;
+        const batchNo =
+          String(productData.batchNo || "").trim() ||
+          `LOT-${today.replace(/-/g, "").slice(2)}-${(existingDup.batches?.length || 0) + 1}`;
+        const withMeta = {
           ...existingDup,
-          currentStock: nextStock,
           purchasePrice: addCost > 0 ? addCost : existingDup.purchasePrice,
           sellingPrice:
             Number(productData.sellingPrice) > 0
               ? Number(productData.sellingPrice)
               : existingDup.sellingPrice,
           barcode: existingDup.barcode || productData.barcode || "",
-          images: mergedImages,
-          lastRestockedDate: today,
-          batches: mergedBatches,
+          images:
+            Array.isArray(productData.images) && productData.images.length > 0
+              ? productData.images
+              : existingDup.images || [],
         };
+        const prevBatchCount = Array.isArray(existingDup.batches) ? existingDup.batches.length : 0;
+        savedProd = addBatchFefo(withMeta, {
+          batchNo,
+          quantity: addQty,
+          expiryDate: productData.expiryDate || "",
+          receivedDate,
+          purchasePrice: addCost,
+        });
+        const mergedSameBatch = savedProd.batches.length === prevBatchCount;
         updated = products.map((p) => (p.id === existingDup.id ? savedProd : p));
         showToast(
-          `Added +${addQty} batch to existing "${existingDup.name}" (no duplicate created)!`
+          mergedSameBatch
+            ? `Merged +${addQty} into existing lot ${batchNo} of "${existingDup.name}" (no duplicate)!`
+            : `Added lot ${batchNo} (+${addQty}) to "${existingDup.name}" (FEFO+FIFO sorted)!`
         );
         if (addQty > 0) {
           appendInboundEntries([
             {
               id: `inb-${Date.now()}-${existingDup.id}`,
-              date: today,
+              date: receivedDate,
               productId: existingDup.id,
               productName: existingDup.name,
               qty: addQty,
+              batchNo,
               unitCost: addCost,
               totalCost: addQty * addCost,
               source: "manual_restock",
@@ -2059,6 +2058,7 @@ export default function App() {
         onSave={handleSaveProduct}
         editingProduct={editingProduct}
         suppliers={suppliers}
+        existingProducts={products}
       />
 
       <LogSaleModal
