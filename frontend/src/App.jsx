@@ -658,12 +658,15 @@ export default function App() {
             },
           ];
 
+    const storeKey = user?.uid || "local";
+    const posOrderId = cleanSaleData.orderId || generateOrderId(storeKey, "POS");
     const billGroupId = `bill-${Date.now()}`;
     const { items: _omitItems, ...sharedBillFields } = cleanSaleData;
     const newSalesEntries = saleItems.map((item, idx) => {
       const prodRef = products.find((p) => p.id === item.productId);
       return {
         ...sharedBillFields,
+        orderId: posOrderId,
         productId: item.productId,
         productName: item.productName,
         quantity: item.quantity,
@@ -711,10 +714,8 @@ export default function App() {
     }
 
     // Push in-store POS Home Delivery orders into the unified Deliveries queue
-    // Tagged syncedToSales/Crm/Stock=true so marking Delivered never double-counts.
+    // Tagged syncedToSales/Crm/Inventory=true so marking Delivered never double-counts.
     if (cleanSaleData.deliveryType === "home_delivery") {
-      const storeKey = user?.uid || "local";
-      const posOrderId = generateOrderId(storeKey, "POS");
       const mode = String(cleanSaleData.paymentMode || "Cash");
       const isKhata = mode.toLowerCase() === "khata";
       const matchedCust = resolvedCustomerId
@@ -1903,6 +1904,7 @@ export default function App() {
           {canAccessTab(activeRole, "customers") && activeTab === "customers" && (
             <CustomersView
               customers={customers}
+              sales={sales}
               profile={profile}
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}

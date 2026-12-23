@@ -406,6 +406,11 @@ export default function SalesView({
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex flex-wrap items-center gap-1">
+                            {sale.orderId && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                #{sale.orderId}
+                              </span>
+                            )}
                             {sale.voided ? (
                               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-700">
                                 VOIDED

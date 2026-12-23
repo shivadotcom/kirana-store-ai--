@@ -28,6 +28,7 @@ export function getTransactionRating(cust) {
 
 export default function CustomersView({
   customers = [],
+  sales = [],
   profile = {},
   onSaveCustomer,
   onDeleteCustomer,
@@ -48,13 +49,117 @@ export default function CustomersView({
   const [payTarget, setPayTarget] = useState(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMode, setPayMode] = useState("");
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payNote, setPayNote] = useState("");
   const [payError, setPayError] = useState("");
+
+  // Individual Customer Khata / Order Ledger Modal
+  const [ledgerCustomerId, setLedgerCustomerId] = useState(null);
+  const [ledgerFilter, setLedgerFilter] = useState("all"); // 'all' | 'purchases' | 'khata' | 'payments'
+  const ledgerCustomer = useMemo(
+    () => (ledgerCustomerId ? customers.find((c) => c.id === ledgerCustomerId) || null : null),
+    [ledgerCustomerId, customers]
+  );
+
+  const ledgerEntries = useMemo(() => {
+    if (!ledgerCustomer) return [];
+    const targetName = String(ledgerCustomer.name || "").trim().toLowerCase();
+    // Group non-voided sales for this customer by orderId or billGroupId
+    const billMap = new Map();
+    (sales || []).forEach((s) => {
+      if (!s || s.voided) return;
+      const matchById = s.customerId && s.customerId === ledgerCustomer.id;
+      const matchByName =
+        !s.customerId &&
+        targetName &&
+        String(s.customerName || "").trim().toLowerCase() === targetName;
+      if (!matchById && !matchByName) return;
+      const groupKey = s.orderId || s.billGroupId || s.id;
+      if (!billMap.has(groupKey)) {
+        billMap.set(groupKey, {
+          type: "sale",
+          id: groupKey,
+          refId: s.orderId || (s.billGroupId ? `BILL-${String(s.billGroupId).slice(-6)}` : s.id),
+          date: s.date || "",
+          sortTime: new Date(s.date || 0).getTime(),
+          paymentMode: s.paymentMode || "Cash",
+          totalAmount: 0,
+          items: [],
+        });
+      }
+      const bill = billMap.get(groupKey);
+      const qty = Number(s.quantity) || 1;
+      const unitPrice = Number(s.sellingPrice) || 0;
+      const lineTotal = Number(s.totalAmount ?? unitPrice * qty);
+      bill.totalAmount += lineTotal;
+      bill.items.push({
+        name: s.productName || "Item",
+        qty,
+        unitPrice,
+        lineTotal,
+      });
+    });
+
+    const saleEntries = Array.from(billMap.values());
+    const paymentEntries = (Array.isArray(ledgerCustomer.khataPayments) ? ledgerCustomer.khataPayments : []).map(
+      (p) => ({
+        type: "payment",
+        id: p.id || `kp-${p.date}-${p.amount}`,
+        refId: p.id ? String(p.id).toUpperCase().slice(0, 10) : "PAY",
+        date: p.date || "",
+        sortTime: new Date(p.recordedAt || p.date || 0).getTime(),
+        mode: p.mode || "Cash",
+        note: p.note || "",
+        amount: Number(p.amount) || 0,
+        balanceAfter: Number(p.balanceAfter) || 0,
+      })
+    );
+
+    return [...saleEntries, ...paymentEntries].sort((a, b) => {
+      if (b.date !== a.date) return String(b.date).localeCompare(String(a.date));
+      return (b.sortTime || 0) - (a.sortTime || 0);
+    });
+  }, [ledgerCustomer, sales]);
+
+  const filteredLedgerEntries = useMemo(() => {
+    return ledgerEntries.filter((e) => {
+      if (ledgerFilter === "purchases") return e.type === "sale";
+      if (ledgerFilter === "khata") return e.type === "sale" && String(e.paymentMode).toLowerCase() === "khata";
+      if (ledgerFilter === "payments") return e.type === "payment";
+      return true;
+    });
+  }, [ledgerEntries, ledgerFilter]);
+
+  const buildLedgerWhatsAppUrl = (cust) => {
+    if (!cust) return "#";
+    const digits = String(cust.phone || "").replace(/\D/g, "");
+    const intl = digits.length === 10 ? `91${digits}` : digits;
+    const recent = ledgerEntries.slice(0, 8).map((e) => {
+      if (e.type === "payment") {
+        return `• ${e.date} | PAID ${formatINR(e.amount)} (${e.mode}) | Bal ${formatINR(e.balanceAfter)}`;
+      }
+      const itemSummary = e.items.map((i) => `${i.name} ×${i.qty}`).join(", ");
+      return `• ${e.date} | ${e.refId} | ${itemSummary} | ${formatINR(e.totalAmount)} (${e.paymentMode})`;
+    });
+    const msg = [
+      `Namaste ${cust.name},`,
+      `Account Statement from *${profile?.storeName || "Our Store"}*`,
+      `Current Khata Due: *${formatINR(cust.khataBalance || 0)}*`,
+      "",
+      ...(recent.length ? ["Recent Entries:", ...recent] : ["No recent entries recorded."]),
+      "",
+      "Thank you for shopping with us!",
+    ].join("\n");
+    return intl
+      ? `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
 
   const openPayModal = (cust) => {
     setPayTarget(cust);
     setPayAmount("");
     setPayMode("");
+    setPayDate(new Date().toISOString().split("T")[0]);
     setPayNote("");
     setPayError("");
   };
@@ -76,6 +181,10 @@ export default function CustomersView({
       setPayError("Please select payment mode (Cash or UPI / QR).");
       return;
     }
+    if (!payDate) {
+      setPayError("Please select the payment date.");
+      return;
+    }
     const remaining = Math.max(0, due - amt);
     const entry = {
       id: `kp-${Date.now()}`,
@@ -83,7 +192,8 @@ export default function CustomersView({
       mode: payMode,
       note: payNote.trim(),
       balanceAfter: remaining,
-      date: new Date().toISOString().split("T")[0],
+      date: payDate,
+      recordedAt: new Date().toISOString(),
     };
     const prevLedger = Array.isArray(payTarget.khataPayments) ? payTarget.khataPayments : [];
     onSaveCustomer({
@@ -366,30 +476,40 @@ export default function CustomersView({
                         className="hover:bg-slate-50/80 transition-colors"
                       >
                         <td className="py-2.5 px-4 max-w-[260px]">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-slate-900 truncate">
-                              {cust.name}
-                            </span>
-                            {isHero && (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
-                                <Award className="w-2.5 h-2.5 text-amber-600" />
-                                <span>HERO</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLedgerCustomerId(cust.id);
+                              setLedgerFilter("all");
+                            }}
+                            className="text-left group w-full cursor-pointer"
+                            title="View individual Khata & order ledger"
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-900 group-hover:text-emerald-700 group-hover:underline truncate">
+                                {cust.name}
                               </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5 truncate">
-                            {cust.phone && (
-                              <span className="inline-flex items-center gap-0.5 font-medium text-slate-600 shrink-0">
-                                <Phone className="w-3 h-3 text-blue-500" />
-                                {cust.phone}
-                              </span>
-                            )}
-                            {cust.address && (
-                              <span className="truncate text-slate-400" title={cust.address}>
-                                • {cust.address}
-                              </span>
-                            )}
-                          </div>
+                              {isHero && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                                  <Award className="w-2.5 h-2.5 text-amber-600" />
+                                  <span>HERO</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5 truncate">
+                              {cust.phone && (
+                                <span className="inline-flex items-center gap-0.5 font-medium text-slate-600 shrink-0">
+                                  <Phone className="w-3 h-3 text-blue-500" />
+                                  {cust.phone}
+                                </span>
+                              )}
+                              {cust.address && (
+                                <span className="truncate text-slate-400" title={cust.address}>
+                                  • {cust.address}
+                                </span>
+                              )}
+                            </div>
+                          </button>
                         </td>
 
                         <td className="py-2.5 px-3 whitespace-nowrap">
@@ -506,6 +626,202 @@ export default function CustomersView({
         </div>
       )}
 
+      {/* Individual Customer Khata & Order Ledger Modal */}
+      {ledgerCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-black text-slate-900 truncate">
+                    {ledgerCustomer.name}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                    Ledger &amp; Orders
+                  </span>
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {ledgerCustomer.phone && <span>📞 {ledgerCustomer.phone}</span>}
+                  {ledgerCustomer.address && (
+                    <span className="truncate">• 📍 {ledgerCustomer.address}</span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLedgerCustomerId(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Summary KPI Strip */}
+            <div className="grid grid-cols-3 gap-2 px-5 py-3 bg-slate-50 border-b border-slate-100 shrink-0">
+              <div className="bg-white rounded-xl border border-slate-200/80 p-2.5">
+                <div className="text-[10px] font-semibold text-slate-500">Total Spend</div>
+                <div className="text-sm sm:text-base font-black text-slate-900">
+                  {formatINR(ledgerCustomer.totalSpend || 0)}
+                </div>
+              </div>
+              <div className="bg-white rounded-xl border border-slate-200/80 p-2.5">
+                <div className="text-[10px] font-semibold text-slate-500">Orders</div>
+                <div className="text-sm sm:text-base font-black text-slate-900">
+                  {ledgerCustomer.totalOrders || 0}
+                </div>
+              </div>
+              <div
+                className={`rounded-xl border p-2.5 ${
+                  Number(ledgerCustomer.khataBalance) > 0
+                    ? "bg-rose-50 border-rose-200"
+                    : "bg-emerald-50 border-emerald-200"
+                }`}
+              >
+                <div
+                  className={`text-[10px] font-semibold ${
+                    Number(ledgerCustomer.khataBalance) > 0 ? "text-rose-700" : "text-emerald-700"
+                  }`}
+                >
+                  Khata Due
+                </div>
+                <div
+                  className={`text-sm sm:text-base font-black ${
+                    Number(ledgerCustomer.khataBalance) > 0 ? "text-rose-700" : "text-emerald-800"
+                  }`}
+                >
+                  {formatINR(ledgerCustomer.khataBalance || 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Filter Chips + Actions */}
+            <div className="px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "all", label: `All (${ledgerEntries.length})` },
+                  { id: "purchases", label: "Purchases" },
+                  { id: "khata", label: "Khata Bills" },
+                  { id: "payments", label: "Payments" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLedgerFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                      ledgerFilter === tab.id
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={buildLedgerWhatsAppUrl(ledgerCustomer)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold"
+                >
+                  <MessageSquare className="w-3 h-3" />
+                  <span>Statement</span>
+                </a>
+                {Number(ledgerCustomer.khataBalance) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openPayModal(ledgerCustomer)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    <IndianRupee className="w-3 h-3" />
+                    <span>Receive Payment</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Scrollable Ledger Entries */}
+            <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2.5 bg-slate-50/50">
+              {filteredLedgerEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  No ledger entries found for this filter yet.
+                </div>
+              ) : (
+                filteredLedgerEntries.map((entry) =>
+                  entry.type === "payment" ? (
+                    <div
+                      key={entry.id}
+                      className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                            PAYMENT RECEIVED
+                          </span>
+                          <span className="font-bold text-slate-800">{entry.date}</span>
+                          <span className="text-[11px] text-slate-600">• {entry.mode}</span>
+                        </div>
+                        {entry.note && (
+                          <div className="text-[11px] text-emerald-900">Note: {entry.note}</div>
+                        )}
+                        <div className="text-[10px] text-emerald-800">
+                          Remaining Khata after payment: <b>{formatINR(entry.balanceAfter)}</b>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-black text-emerald-700">
+                          −{formatINR(entry.amount)}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      key={entry.id}
+                      className="bg-white border border-slate-200 rounded-xl p-3 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                          <span className="font-black text-slate-900">#{entry.refId}</span>
+                          <span className="text-[11px] text-slate-500">{entry.date}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              String(entry.paymentMode).toLowerCase() === "khata"
+                                ? "bg-amber-100 text-amber-900 border-amber-300"
+                                : "bg-slate-100 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {entry.paymentMode}
+                          </span>
+                        </div>
+                        <span className="text-sm font-black text-slate-900 shrink-0">
+                          {formatINR(entry.totalAmount)}
+                        </span>
+                      </div>
+                      <div className="space-y-1 text-[11px]">
+                        {entry.items.map((item, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 text-slate-700">
+                            <span className="truncate">
+                              {item.name} × {item.qty}{" "}
+                              {item.unitPrice > 0 && (
+                                <span className="text-slate-400">(@ {formatINR(item.unitPrice)})</span>
+                              )}
+                            </span>
+                            <span className="font-semibold text-slate-900 shrink-0">
+                              {formatINR(item.lineTotal)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Receive Partial / Full Khata Payment Modal */}
       {payTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
@@ -528,51 +844,77 @@ export default function CustomersView({
             </div>
 
             <form onSubmit={handleRecordKhataPayment} className="space-y-3 text-xs">
-              {/* Quick Deposit Chips */}
+              {/* Quick Deposit Options: Full or Partial/Custom */}
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { label: `Full (${formatINR(payTarget.khataBalance || 0)})`, val: Number(payTarget.khataBalance) || 0 },
-                  { label: `Half (${formatINR(Math.round((Number(payTarget.khataBalance) || 0) / 2))})`, val: Math.round((Number(payTarget.khataBalance) || 0) / 2) },
-                  ...[500, 1000, 5000]
-                    .filter((amt) => amt < (Number(payTarget.khataBalance) || 0))
-                    .map((amt) => ({ label: formatINR(amt), val: amt })),
-                ].map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={() => {
-                      setPayAmount(String(chip.val));
-                      setPayError("");
-                    }}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                      Number(payAmount) === chip.val
-                        ? "bg-emerald-600 text-white border-emerald-600"
-                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300"
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Amount Received (₹) *
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max={Number(payTarget.khataBalance) || 0}
-                  step="1"
-                  required
-                  value={payAmount}
-                  onChange={(e) => {
-                    setPayAmount(e.target.value);
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayAmount(String(Number(payTarget.khataBalance) || 0));
                     setPayError("");
                   }}
-                  placeholder="e.g. 5000 (partial or full deposit)"
-                  className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                    Number(payAmount) === (Number(payTarget.khataBalance) || 0)
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300"
+                  }`}
+                >
+                  Full ({formatINR(payTarget.khataBalance || 0)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayAmount("");
+                    setPayError("");
+                    document.getElementById("khata-pay-amount-input")?.focus();
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                    payAmount !== "" &&
+                    Number(payAmount) > 0 &&
+                    Number(payAmount) < (Number(payTarget.khataBalance) || 0)
+                      ? "bg-amber-500 text-white border-amber-500"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300"
+                  }`}
+                >
+                  Partial / Custom
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Amount Received (₹) *
+                  </label>
+                  <input
+                    id="khata-pay-amount-input"
+                    type="number"
+                    min="1"
+                    max={Number(payTarget.khataBalance) || 0}
+                    step="1"
+                    required
+                    value={payAmount}
+                    onChange={(e) => {
+                      setPayAmount(e.target.value);
+                      setPayError("");
+                    }}
+                    placeholder="Enter exact ₹ received"
+                    className="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Payment Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => {
+                      setPayDate(e.target.value);
+                      setPayError("");
+                    }}
+                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
               </div>
 
               {/* Payment Mode (Explicit Pick) */}
@@ -610,15 +952,25 @@ export default function CustomersView({
               />
 
               {/* Remaining Balance Preview */}
-              {Number(payAmount) > 0 && Number(payAmount) <= (Number(payTarget.khataBalance) || 0) && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                  <span className="font-semibold text-emerald-900">Remaining Khata Due:</span>
-                  <span className="text-sm font-black text-emerald-800">
-                    {formatINR((Number(payTarget.khataBalance) || 0) - Number(payAmount))}
-                    {(Number(payTarget.khataBalance) || 0) - Number(payAmount) === 0 && " (Settled ✓)"}
-                  </span>
-                </div>
-              )}
+              {Number(payAmount) > 0 && Number(payAmount) <= (Number(payTarget.khataBalance) || 0) && (() => {
+                const rem = (Number(payTarget.khataBalance) || 0) - Number(payAmount);
+                return (
+                  <div
+                    className={`p-2.5 rounded-xl border flex items-center justify-between ${
+                      rem === 0
+                        ? "bg-emerald-50 border-emerald-200"
+                        : "bg-amber-50 border-amber-200"
+                    }`}
+                  >
+                    <span className={`font-semibold ${rem === 0 ? "text-emerald-900" : "text-amber-900"}`}>
+                      {rem === 0 ? "Remaining Khata Due:" : "Partial Payment • Pending:"}
+                    </span>
+                    <span className={`text-sm font-black ${rem === 0 ? "text-emerald-800" : "text-amber-800"}`}>
+                      {rem === 0 ? "₹0 (Settled ✓)" : `${formatINR(rem)} Pending`}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {payError && <p className="text-[11px] font-semibold text-rose-600">{payError}</p>}
 
