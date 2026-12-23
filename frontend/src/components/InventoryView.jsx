@@ -18,12 +18,15 @@ import {
   Zap,
   MoreVertical,
   ScanBarcode,
+  ExternalLink,
 } from "lucide-react";
 import { formatINR } from "../utils/calculator";
+import { getSellableStock } from "../utils/fefoHelper";
 
 export default function InventoryView({
   products,
   predictions,
+  userUid = "",
   onMergeDuplicates,
   onOpenAddProduct,
   onOpenScanGrn,
@@ -378,6 +381,18 @@ export default function InventoryView({
                               <span>Fast Expirable</span>
                             </span>
                           )}
+                          {(() => {
+                            const sellable = getSellableStock(item);
+                            return sellable > 0 ? (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Online: Live ({sellable})
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                Online: OOS / Blocked
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-medium">
@@ -543,6 +558,20 @@ export default function InventoryView({
                                 <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                                 <span>Log Sale</span>
                               </button>
+                              {userUid && (
+                                <a
+                                  href={`${window.location.origin}/?shop=${userUid}&q=${encodeURIComponent(
+                                    item.name
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => setOpenMenuId(null)}
+                                  className="w-full px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 flex items-center gap-2.5"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                  <span>View on Store</span>
+                                </a>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {

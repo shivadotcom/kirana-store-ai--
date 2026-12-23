@@ -103,7 +103,9 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(window.location.search).get("q") || ""
+  );
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [cart, setCart] = useState({}); // { itemId: qty }
 

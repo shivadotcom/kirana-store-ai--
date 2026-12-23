@@ -1661,6 +1661,7 @@ export default function App() {
             <InventoryView
               products={products}
               predictions={predictions}
+              userUid={user?.uid || ""}
               onMergeDuplicates={handleMergeDuplicateProducts}
               onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
               onOpenFefoModal={(prod) => {
