@@ -25,6 +25,7 @@ export default function DashboardView({
   customers = [],
   products = [],
   ownerPin = "1234",
+  onOpenOnboarding,
   setActiveTab,
   onOpenLogSale,
   onOpenAddProduct,
@@ -137,6 +138,27 @@ export default function DashboardView({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Compact Shop Onboarding Reminder if < 5 stocks */}
+      {products.length < 5 && onOpenOnboarding && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold text-emerald-950">
+              Complete Shop Setup ({products.length}/5 starter stocks added)
+            </div>
+            <div className="text-[11px] text-emerald-800">
+              Finish your store details, delivery pin, and add 5 popular items in under a minute.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0 cursor-pointer"
+          >
+            Continue Setup
+          </button>
+        </div>
+      )}
+
       {/* Unified Store Analytics & Reconciliation (Today / Yesterday / 7D / 15D / 30D / MTD / YTD) */}
       <AnalyticsReportCard
         sales={sales}

@@ -66,6 +66,7 @@ import MobileBottomNav from "./components/MobileBottomNav";
 import CustomerStorefrontView from "./components/CustomerStorefrontView";
 import CustomersView, { getTransactionRating } from "./components/CustomersView";
 import DeliveriesView from "./components/DeliveriesView";
+import ShopOnboardingModal from "./components/ShopOnboardingModal";
 import {
   readLocalDeliveries,
   saveLocalDelivery,
@@ -107,6 +108,7 @@ export default function App() {
   const [incomingOrders, setIncomingOrders] = useState([]);
   const [deliveriesSyncError, setDeliveriesSyncError] = useState("");
   const [inboundLog, setInboundLog] = useState([]);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState("login");
@@ -994,6 +996,45 @@ export default function App() {
     setInboundLog(readInboundLog(user?.uid || "default"));
   }, [user?.uid]);
 
+  // Auto-open 3-step onboarding once for brand-new stores with < 5 stocks
+  useEffect(() => {
+    if (!user || cloudSyncing) return;
+    const dismissedKey = `kiranastock_onboarding_dismissed_${user.uid}`;
+    if (
+      !profile?.onboardingCompleted &&
+      products.length < 5 &&
+      !localStorage.getItem(dismissedKey)
+    ) {
+      setIsOnboardingOpen(true);
+    }
+  }, [user?.uid, cloudSyncing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleQuickAddCatalogProduct = (sku) => {
+    const today = new Date().toISOString().split("T")[0];
+    const expiryDate = new Date(
+      Date.now() + (Number(sku.shelfLifeDays) || 180) * 86400000
+    )
+      .toISOString()
+      .split("T")[0];
+    handleSaveProduct({
+      name: sku.name,
+      category: sku.category || "Staples & Grains",
+      unit: sku.unit || "Packets",
+      currentStock: 10,
+      minStock: 5,
+      deliveryDays: 2,
+      purchasePrice: Number(sku.defaultCost) || 50,
+      sellingPrice: Number(sku.defaultMrp) || 60,
+      barcode: sku.barcode || "",
+      expiryDate,
+      isFastExpirable: Boolean(sku.isFastExpirable),
+      catalogSkuId: sku.catalogSkuId || null,
+      supplierName: "",
+      supplierPhone: "",
+      lastRestockedDate: today,
+    });
+  };
+
   const appendInboundEntries = (entries = []) => {
     if (!entries.length) return;
     setInboundLog((prev) => {
@@ -1480,6 +1521,7 @@ export default function App() {
               customers={customers}
               products={products}
               ownerPin={profile?.ownerPin || "1234"}
+              onOpenOnboarding={() => setIsOnboardingOpen(true)}
               setActiveTab={setActiveTab}
               onOpenClearanceRadar={() => setIsClearanceModalOpen(true)}
               onOpenLogSale={() => {
@@ -1659,6 +1701,29 @@ export default function App() {
       )}
 
       {/* 4. Modals */}
+      <ShopOnboardingModal
+        open={isOnboardingOpen}
+        onClose={() => {
+          setIsOnboardingOpen(false);
+          if (user?.uid) {
+            localStorage.setItem(`kiranastock_onboarding_dismissed_${user.uid}`, "1");
+          }
+        }}
+        profile={profile}
+        products={products}
+        currentLanguage={currentLanguage}
+        onSelectLanguage={handleSelectLanguage}
+        onSaveProfile={handleSaveProfile}
+        onQuickAddCatalogProduct={handleQuickAddCatalogProduct}
+        onOpenCustomAddProduct={() => {
+          setEditingProduct(null);
+          setIsProductModalOpen(true);
+        }}
+        onComplete={() => {
+          showToast("🎉 Shop setup complete! Your storefront is ready.");
+        }}
+      />
+
       <ProductModal
         isOpen={isProductModalOpen}
         onClose={() => {
