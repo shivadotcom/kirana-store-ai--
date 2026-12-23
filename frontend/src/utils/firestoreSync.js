@@ -20,6 +20,7 @@ import {
   formatSequentialId,
   getNextLocalSequence,
 } from "./deliveryHelper";
+import { getSellableStock } from "./fefoHelper";
 
 function getDefaultNewStoreProfile(user) {
   const displayName = user?.displayName || "";
@@ -209,18 +210,20 @@ export async function seedSampleStoreCloud(uid, { products, sales, orders, profi
 export async function syncPublicStorefront(uid, profile, products = []) {
   if (!uid) return;
   // Deduplicate storefront listings by exact barcode (8+ digits) or normalized product name
-  // so customers never see duplicate cards for the same SKU.
+  // and exclude EXPIRED batches so expired items are NEVER listed as in stock online.
   const dedupedMap = new Map();
   (products || []).forEach((p) => {
     const cleanBarcode = String(p.barcode || "").replace(/[^0-9]/g, "");
     const cleanName = String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ");
     const key = cleanBarcode.length >= 8 ? `bc:${cleanBarcode}` : `name:${cleanName}`;
-    const inStock = (Number(p.currentStock) || 0) > 0;
+    const sellableQty = getSellableStock(p);
+    const inStock = sellableQty > 0;
     const imgs = Array.isArray(p.images) ? p.images.slice(0, 2) : p.imageUrl ? [p.imageUrl] : [];
 
     if (dedupedMap.has(key)) {
       const existing = dedupedMap.get(key);
-      existing.inStock = existing.inStock || inStock;
+      existing.sellableStock = (Number(existing.sellableStock) || 0) + sellableQty;
+      existing.inStock = existing.sellableStock > 0;
       if (!existing.barcode && p.barcode) existing.barcode = p.barcode;
       if (existing.images.length === 0 && imgs.length > 0) existing.images = imgs;
       if ((!existing.sellingPrice || existing.sellingPrice <= 0) && Number(p.sellingPrice) > 0) {
@@ -233,6 +236,7 @@ export async function syncPublicStorefront(uid, profile, products = []) {
         category: p.category || "General",
         unit: p.unit || "Unit",
         sellingPrice: Number(p.sellingPrice) || 0,
+        sellableStock: sellableQty,
         inStock,
         barcode: p.barcode || "",
         images: imgs,

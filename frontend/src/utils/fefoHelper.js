@@ -57,15 +57,51 @@ export function getFefoActiveBatch(product) {
  * @param {number} quantityToDeduct - Units sold
  * @returns {object} { updatedProduct, deductionLog, newTotalStock }
  */
+function getTodayDateStr() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function isBatchExpired(expiryDate, todayStr = getTodayDateStr()) {
+  if (!expiryDate) return false;
+  const clean = String(expiryDate).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+  return clean < todayStr;
+}
+
+/**
+ * Returns total NON-EXPIRED (sellable) stock across all batches.
+ * Expired stock is quarantined for distributor return/exchange and never listed online.
+ */
+export function getSellableStock(product, todayStr = getTodayDateStr()) {
+  const batches = Array.isArray(product?.batches) ? product.batches : [];
+  if (batches.length > 0) {
+    return batches.reduce((sum, b) => {
+      if (isBatchExpired(b?.expiryDate, todayStr)) return sum;
+      return sum + Math.max(0, Number(b?.quantity) || 0);
+    }, 0);
+  }
+  if (isBatchExpired(product?.expiryDate, todayStr)) {
+    return 0;
+  }
+  return Math.max(0, Number(product?.currentStock) || 0);
+}
+
 export function deductStockFefo(product, quantityToDeduct) {
   const qtyToDeduct = Math.max(0, Number(quantityToDeduct) || 0);
   const batches = normalizeBatches(product);
+  const todayStr = getTodayDateStr();
 
   let remainingToDeduct = qtyToDeduct;
   const deductionLog = [];
 
   const updatedBatches = batches.map((batch) => {
     if (remainingToDeduct <= 0) return batch;
+    // Skip expired batches so they are NEVER picked for customer orders
+    if (isBatchExpired(batch.expiryDate, todayStr)) return batch;
 
     const available = Math.max(0, Number(batch.quantity) || 0);
     if (available <= 0) return batch;

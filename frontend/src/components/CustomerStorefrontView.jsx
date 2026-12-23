@@ -489,8 +489,13 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
 
   const updateCart = (itemId, delta) => {
     if (store?.storeClosedEnabled) return;
+    const itemRef = items.find((i) => i.id === itemId);
+    const maxAllowed =
+      itemRef && typeof itemRef.sellableStock === "number"
+        ? itemRef.sellableStock
+        : Infinity;
     setCart((prev) => {
-      const nextQty = Math.max(0, (prev[itemId] || 0) + delta);
+      const nextQty = Math.max(0, Math.min(maxAllowed, (prev[itemId] || 0) + delta));
       if (nextQty === 0) {
         const copy = { ...prev };
         delete copy[itemId];
@@ -916,10 +921,18 @@ export default function CustomerStorefrontView({ storeId, onGoHome }) {
                           </span>
                           <span className="text-[10px] text-slate-400">/ {item.unit}</span>
                         </div>
-                        {!item.inStock && (
+                        {!item.inStock ? (
                           <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold">
                             Out of Stock
                           </span>
+                        ) : (
+                          typeof item.sellableStock === "number" &&
+                          item.sellableStock > 0 &&
+                          item.sellableStock <= 5 && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold">
+                              Only {item.sellableStock} left
+                            </span>
+                          )
                         )}
                       </div>
 
