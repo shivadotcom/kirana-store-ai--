@@ -144,10 +144,13 @@ export default function SalesView({
           return false;
         }
 
-        // Search
+        // Search by product name, Order ID, or customer name
         if (salesSearch) {
           const q = salesSearch.toLowerCase();
-          if (!sale.productName.toLowerCase().includes(q)) return false;
+          const nameMatch = (sale.productName || "").toLowerCase().includes(q);
+          const idMatch = (sale.orderId || "").toLowerCase().includes(q);
+          const custMatch = (sale.customerName || "").toLowerCase().includes(q);
+          if (!nameMatch && !idMatch && !custMatch) return false;
         }
 
         return true;
@@ -190,7 +193,7 @@ export default function SalesView({
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           {onOpenDayClose && (
             <button
               onClick={onOpenDayClose}
@@ -198,36 +201,26 @@ export default function SalesView({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
               <ReceiptIndianRupee className="w-3.5 h-3.5 text-amber-700" />
-              <span>Day Close (EOD)</span>
+              <span>Day Close</span>
             </button>
           )}
 
-          {/* Download Sample CSV */}
-          <button
-            onClick={handleDownloadSampleCsv}
-            title="Download CSV sample format for import"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-xs transition-colors"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Sample CSV</span>
-          </button>
-
-          {/* Upload CSV */}
+          {/* Upload CSV (desktop & tablet) */}
           <button
             onClick={onOpenCsvModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-emerald-400" />
             <span>Upload CSV</span>
           </button>
 
-          {/* Quick Log Sale */}
+          {/* Quick Log Sale (desktop only — Bottom Nav has + Sale below lg) */}
           <button
             onClick={() => onOpenLogSale()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Log Daily Sale</span>
+            <span>Log Sale</span>
           </button>
         </div>
       </div>
@@ -269,7 +262,7 @@ export default function SalesView({
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            Sales Transactions History ({filteredSales.length})
+            Transactions ({filteredSales.length})
           </button>
           <button
             onClick={() => setActiveSubTab("ads_summary")}
@@ -279,7 +272,7 @@ export default function SalesView({
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            Average Daily Sales (ADS) Velocity by Product
+            Product Velocity (ADS)
           </button>
         </div>
 
@@ -304,7 +297,7 @@ export default function SalesView({
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search sales by product name..."
+                placeholder="Search product, Order ID, or customer..."
                 value={salesSearch}
                 onChange={(e) => setSalesSearch(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
@@ -312,13 +305,13 @@ export default function SalesView({
             </div>
 
             {/* Product Filter */}
-            <div className="w-full sm:w-56">
+            <div className="w-full sm:w-48">
               <select
                 value={selectedProductFilter}
                 onChange={(e) => setSelectedProductFilter(e.target.value)}
                 className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-slate-700"
               >
-                <option value="all">All Products (सभी उत्पाद)</option>
+                <option value="all">All Products</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -328,16 +321,16 @@ export default function SalesView({
             </div>
 
             {/* Date Range Selector */}
-            <div className="w-full sm:w-44">
+            <div className="w-full sm:w-36">
               <select
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
                 className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-slate-700 font-medium"
               >
-                <option value="today">Today Only (आज)</option>
-                <option value="7">Last 7 Days (7 दिन)</option>
-                <option value="30">Last 30 Days (30 दिन)</option>
-                <option value="all">All Recorded History (सब)</option>
+                <option value="today">Today</option>
+                <option value="7">Last 7 Days</option>
+                <option value="30">Last 30 Days</option>
+                <option value="all">All Time</option>
               </select>
             </div>
           </div>

@@ -306,8 +306,9 @@ export default function LogSaleModal({
       date: saleDate,
       totalAmount,
       paymentMode,
-      cashReceived: paymentMode === "Cash" && cashNum > 0 ? cashNum : undefined,
-      changeReturned: paymentMode === "Cash" && cashNum > 0 ? changeToReturn : undefined,
+      ...(paymentMode === "Cash" && cashNum > 0
+        ? { cashReceived: cashNum, changeReturned: changeToReturn }
+        : {}),
       deliveryType,
       deliveryFee: 0,
       deliveryNote: deliveryType === "home_delivery" ? fullDeliveryAddress : "",

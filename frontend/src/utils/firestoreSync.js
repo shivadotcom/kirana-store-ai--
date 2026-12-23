@@ -104,19 +104,36 @@ export async function loadStoreDataFromCloud(user) {
   return { profile, products, sales, orders, suppliers, customers, gamification };
 }
 
+// Recursively strip undefined fields so Firestore setDoc never rejects a document silently
+function stripUndefined(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)).filter((item) => item !== undefined);
+  }
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const out = {};
+    Object.keys(value).forEach((k) => {
+      if (value[k] !== undefined) {
+        out[k] = stripUndefined(value[k]);
+      }
+    });
+    return out;
+  }
+  return value;
+}
+
 export async function syncStoreProfile(uid, profile) {
   if (!uid) return;
-  await setDoc(doc(db, "stores", uid, "config", "profile"), profile);
+  await setDoc(doc(db, "stores", uid, "config", "profile"), stripUndefined(profile));
 }
 
 export async function syncGamificationCloud(uid, state) {
   if (!uid) return;
-  await setDoc(doc(db, "stores", uid, "config", "gamification"), state);
+  await setDoc(doc(db, "stores", uid, "config", "gamification"), stripUndefined(state));
 }
 
 export async function syncProduct(uid, product) {
   if (!uid || !product?.id) return;
-  await setDoc(doc(db, "stores", uid, "products", product.id), product);
+  await setDoc(doc(db, "stores", uid, "products", product.id), stripUndefined(product));
 }
 
 export async function deleteProductCloud(uid, productId) {
@@ -126,7 +143,7 @@ export async function deleteProductCloud(uid, productId) {
 
 export async function syncSale(uid, sale) {
   if (!uid || !sale?.id) return;
-  await setDoc(doc(db, "stores", uid, "sales", sale.id), sale);
+  await setDoc(doc(db, "stores", uid, "sales", sale.id), stripUndefined(sale));
 }
 
 export async function deleteSaleCloud(uid, saleId) {
@@ -136,7 +153,7 @@ export async function deleteSaleCloud(uid, saleId) {
 
 export async function syncOrder(uid, order) {
   if (!uid || !order?.id) return;
-  await setDoc(doc(db, "stores", uid, "orders", order.id), order);
+  await setDoc(doc(db, "stores", uid, "orders", order.id), stripUndefined(order));
 }
 
 export async function syncSupplier(uid, supplier) {
@@ -297,7 +314,10 @@ export async function allocateSequentialOrderId(storeId, prefix = "ON") {
 // Submit an incoming storefront order into publicStores/{storeId}/incomingOrders/{orderId}
 export async function submitIncomingOrder(storeId, order) {
   if (!storeId || !order?.orderId) return false;
-  await setDoc(doc(db, "publicStores", storeId, "incomingOrders", order.orderId), order);
+  await setDoc(
+    doc(db, "publicStores", storeId, "incomingOrders", order.orderId),
+    stripUndefined(order)
+  );
   return true;
 }
 
