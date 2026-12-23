@@ -143,8 +143,43 @@ export default function App() {
     setDeferredInstallPrompt(null);
   };
 
-  // Navigation & Preferences
-  const [activeTab, setActiveTab] = useState("dashboard");
+  // Navigation & Preferences (persist active tab in URL hash + localStorage so refresh stays on the same page)
+  const VALID_TABS = [
+    "dashboard",
+    "inventory",
+    "sales",
+    "predictor",
+    "restock",
+    "suppliers",
+    "deliveries",
+    "customers",
+    "insights",
+    "settings",
+  ];
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const hashTab = (window.location.hash || "").replace(/^#/, "").trim();
+      if (VALID_TABS.includes(hashTab)) return hashTab;
+      const saved = localStorage.getItem("kiranastock_active_tab_v1");
+      if (saved && VALID_TABS.includes(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "dashboard";
+  });
+
+  useEffect(() => {
+    if (publicShopId) return;
+    try {
+      localStorage.setItem("kiranastock_active_tab_v1", activeTab);
+      const targetHash = `#${activeTab}`;
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, "", targetHash);
+      }
+    } catch {
+      // ignore storage/history errors
+    }
+  }, [activeTab, publicShopId]);
   const [currentLanguage, setCurrentLanguage] = useState(() => getStoredLanguage());
   const hinglishMode = currentLanguage === "hi" || currentLanguage === "hinglish";
 
@@ -270,6 +305,7 @@ export default function App() {
       setActiveRole("owner");
       try {
         localStorage.removeItem("kiranastock_active_role_v1");
+        localStorage.removeItem("kiranastock_active_tab_v1");
       } catch {
         // ignore storage errors
       }
