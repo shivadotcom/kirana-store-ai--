@@ -29,12 +29,16 @@ service cloud.firestore {
       allow create, update, delete: if isOwner(uid);
 
       // Incoming storefront orders placed by customers:
-      // Anyone can submit a new order (create-only); ONLY the shop owner can read/manage/update status.
+      // Requires signed-in customer/owner, positive total, bounded item count; ONLY the shop owner can read/manage.
       match /incomingOrders/{orderId} {
-        allow create: if request.resource.data.orderId is string
+        allow create: if isSignedIn()
+          && request.resource.data.orderId is string
           && request.resource.data.items is list
           && request.resource.data.items.size() > 0
-          && request.resource.data.grandTotal is number;
+          && request.resource.data.items.size() <= 100
+          && request.resource.data.grandTotal is number
+          && request.resource.data.grandTotal > 0
+          && request.resource.data.customerPhone is string;
         allow read, update, delete: if isOwner(uid);
       }
 
@@ -47,13 +51,15 @@ service cloud.firestore {
       }
 
       // Daily sequential Order ID counter (e.g., ON_261222 -> { seq: 1, 2, 3... }).
-      // Allows strictly monotonic +1 increments only (cannot reset or go backwards).
+      // Signed-in users only; strictly monotonic +1 increments (cannot reset or go backwards).
       match /counters/{counterId} {
         allow get: if true;
         allow list: if false;
-        allow create: if request.resource.data.seq is int
+        allow create: if isSignedIn()
+          && request.resource.data.seq is int
           && request.resource.data.seq == 1;
-        allow update: if request.resource.data.seq is int
+        allow update: if isSignedIn()
+          && request.resource.data.seq is int
           && resource.data.seq is int
           && request.resource.data.seq == resource.data.seq + 1;
         allow delete: if false;

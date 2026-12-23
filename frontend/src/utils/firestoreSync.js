@@ -158,7 +158,7 @@ export async function syncOrder(uid, order) {
 
 export async function syncSupplier(uid, supplier) {
   if (!uid || !supplier?.id) return;
-  await setDoc(doc(db, "stores", uid, "suppliers", supplier.id), supplier);
+  await setDoc(doc(db, "stores", uid, "suppliers", supplier.id), stripUndefined(supplier));
 }
 
 export async function deleteSupplierCloud(uid, supplierId) {
@@ -168,7 +168,7 @@ export async function deleteSupplierCloud(uid, supplierId) {
 
 export async function syncCustomer(uid, customer) {
   if (!uid || !customer?.id) return;
-  await setDoc(doc(db, "stores", uid, "customers", customer.id), customer);
+  await setDoc(doc(db, "stores", uid, "customers", customer.id), stripUndefined(customer));
 }
 
 export async function deleteCustomerCloud(uid, customerId) {
@@ -184,7 +184,7 @@ async function batchWriteCollection(uid, colName, items) {
     const chunk = items.slice(i, i + chunkSize);
     chunk.forEach((item) => {
       if (item?.id) {
-        batch.set(doc(db, "stores", uid, colName, item.id), item);
+        batch.set(doc(db, "stores", uid, colName, item.id), stripUndefined(item));
       }
     });
     await batch.commit();

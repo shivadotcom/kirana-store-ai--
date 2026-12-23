@@ -43,7 +43,7 @@ export function canAccessTab(role = "owner", tabId = "dashboard") {
   if (role === "owner") return true;
   if (role === "rider") return RIDER_TABS.has(tabId);
   if (role === "staff") return STAFF_TABS.has(tabId);
-  return true;
+  return false;
 }
 
 export function getDefaultTabForRole(role = "owner") {
