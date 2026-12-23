@@ -732,20 +732,30 @@ export default function App() {
         customerPhone: newCustomer?.phone || matchedCust?.phone || "",
         customerAddress:
           cleanSaleData.deliveryNote || newCustomer?.address || matchedCust?.address || "",
-        items: saleItems.map((i) => ({
-          id: i.productId,
-          productId: i.productId,
-          name: i.productName,
-          quantity: Number(i.quantity) || 1,
-          price: Number(i.sellingPrice) || 0,
-        })),
+        items: saleItems.map((i) => {
+          const qty = Number(i.quantity) || 1;
+          const unitPrice = Number(i.sellingPrice) || 0;
+          return {
+            id: i.productId,
+            productId: i.productId,
+            name: i.productName,
+            qty,
+            quantity: qty,
+            sellingPrice: unitPrice,
+            price: unitPrice,
+            lineTotal: Number(i.totalAmount ?? unitPrice * qty),
+          };
+        }),
         subtotal: Number(cleanSaleData.totalAmount) || 0,
         deliveryFee: 0,
         handlingFee: 0,
         grandTotal: Number(cleanSaleData.totalAmount) || 0,
-        paymentPref: isKhata ? "Khata (Due)" : `${mode} (Paid at Counter)`,
+        paymentMode: mode,
+        paymentPref: isKhata ? "Khata" : mode,
         paymentStatus: isKhata ? "khata" : "collected",
+        isPrepaid: !isKhata,
         committedMinutes: Number(profile?.deliveryTimeMinutes || 15),
+        orderedAt: nowIso,
         createdAt: nowIso,
         updatedAt: nowIso,
         // Already posted by POS — prevent double-counting in syncDeliveredOrdersToCore

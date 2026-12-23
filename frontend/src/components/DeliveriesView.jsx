@@ -93,8 +93,8 @@ export default function DeliveriesView({
         sla: getOrderSlaInfo(order, nowMs),
       }))
       .sort((a, b) => {
-        const at = new Date(a.orderedAt || 0).getTime();
-        const bt = new Date(b.orderedAt || 0).getTime();
+        const at = new Date(a.orderedAt || a.createdAt || 0).getTime();
+        const bt = new Date(b.orderedAt || b.createdAt || 0).getTime();
         return bt - at;
       });
   }, [orders, nowMs]);
@@ -394,8 +394,8 @@ export default function DeliveriesView({
           {filteredOrders.map((order) => {
             const statusInfo = STATUS_BADGE[order.status] || STATUS_BADGE.new;
             const slaCls = SLA_BADGE[order.sla.state] || SLA_BADGE.on_track;
-            const orderTime = order.orderedAt
-              ? new Date(order.orderedAt).toLocaleString("en-IN", {
+            const orderTime = (order.orderedAt || order.createdAt)
+              ? new Date(order.orderedAt || order.createdAt).toLocaleString("en-IN", {
                   day: "numeric",
                   month: "short",
                   hour: "2-digit",
@@ -488,22 +488,30 @@ export default function DeliveriesView({
                       </span>
                     ) : order.paymentStatus === "khata" ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                        KHATA (Due on Ledger)
+                        Khata • Due on Ledger
                       </span>
                     ) : (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isPaid
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {isPaid
-                          ? order.channel === "pos"
-                            ? `PAID (${order.paymentPref || "Counter"}) ✓`
-                            : "Payment Collected ✓"
-                          : `Payment Pending (${order.paymentPref || "COD"})`}
-                      </span>
+                      (() => {
+                        const cleanMode = String(order.paymentMode || order.paymentPref || "COD")
+                          .replace(/\s*\(Paid at Counter\)\s*/i, "")
+                          .trim();
+                        if (isPaid) {
+                          return (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              {order.isPrepaid || order.channel === "pos"
+                                ? `Prepaid • ${cleanMode} ✓`
+                                : `Paid • ${cleanMode} ✓`}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                            {cleanMode.toLowerCase().includes("delivery") || cleanMode.toLowerCase().includes("cod")
+                              ? cleanMode
+                              : `Pay on Delivery (${cleanMode})`}
+                          </span>
+                        );
+                      })()
                     )}
                   </div>
                 </div>
@@ -585,6 +593,9 @@ export default function DeliveriesView({
                       const isOos = (order.unavailableItems || []).some(
                         (u) => (u.id || u.name) === (item.id || item.name)
                       );
+                      const qty = Number(item.qty ?? item.quantity ?? 1);
+                      const unitPrice = Number(item.sellingPrice ?? item.price ?? 0);
+                      const lineTotal = Number(item.lineTotal ?? unitPrice * qty);
                       return (
                         <div
                           key={idx}
@@ -593,11 +604,16 @@ export default function DeliveriesView({
                           }`}
                         >
                           <span className="truncate">
-                            {item.name} × {item.qty}
+                            {item.name} × {qty}
+                            {unitPrice > 0 && (
+                              <span className="text-slate-400 font-normal ml-1">
+                                (@ {formatINR(unitPrice)})
+                              </span>
+                            )}
                             {isOos ? " (OOS)" : ""}
                           </span>
                           <span className={`font-semibold shrink-0 ${isOos ? "text-rose-500" : "text-slate-900"}`}>
-                            {formatINR(item.sellingPrice * item.qty)}
+                            {formatINR(lineTotal)}
                           </span>
                         </div>
                       );
