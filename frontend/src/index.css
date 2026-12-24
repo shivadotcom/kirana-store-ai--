@@ -1,19 +1,74 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --ks-ink: #0e1a2b;
+    --ks-ink-soft: #26354d;
+    --ks-coral: #e84a27;
+    --ks-coral-dark: #cf3c1c;
+    --ks-cobalt: #1d56d8;
+    --ks-cobalt-soft: #eff4ff;
+    --ks-saffron: #f59e0b;
+    --ks-surface: #f4f6fa;
+    --ks-border: #e2e8f0;
+  }
+
   html {
     scroll-behavior: smooth;
   }
 
   body {
     background-color: #f8fafc;
-    color: #0f172a;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #0e1a2b;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   .font-tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Marketing Brand Utilities (Restrained, High-Contrast, GPU-Safe) */
+@layer utilities {
+  .mkt-btn-coral {
+    background-color: var(--ks-coral);
+    color: #ffffff;
+    transition: background-color 180ms ease-out, transform 180ms ease-out, box-shadow 180ms ease-out;
+  }
+  .mkt-btn-coral:hover {
+    background-color: var(--ks-coral-dark);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px -10px rgba(232, 74, 39, 0.55);
+  }
+  .mkt-btn-coral:active {
+    transform: translateY(0) scale(0.985);
+  }
+
+  .mkt-btn-ink {
+    background-color: var(--ks-ink);
+    color: #ffffff;
+    transition: background-color 180ms ease-out, transform 180ms ease-out;
+  }
+  .mkt-btn-ink:hover {
+    background-color: #17273f;
+    transform: translateY(-1px);
+  }
+  .mkt-btn-ink:active {
+    transform: translateY(0) scale(0.985);
+  }
+
+  .mkt-btn-outline {
+    background-color: #ffffff;
+    color: var(--ks-ink);
+    border: 1px solid #cbd5e1;
+    transition: border-color 180ms ease-out, background-color 180ms ease-out, transform 180ms ease-out;
+  }
+  .mkt-btn-outline:hover {
+    border-color: var(--ks-ink);
+    background-color: #f8fafc;
+    transform: translateY(-1px);
   }
 }
 
