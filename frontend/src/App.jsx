@@ -1960,7 +1960,7 @@ export default function App() {
               predictions={predictions}
               setActiveTab={setActiveTab}
               hinglishMode={hinglishMode}
-              setHinglishMode={setHinglishMode}
+              setHinglishMode={(nextVal) => handleSelectLanguage(nextVal ? "hi" : "en")}
             />
           )}
 
