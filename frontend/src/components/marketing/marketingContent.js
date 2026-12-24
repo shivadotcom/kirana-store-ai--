@@ -182,8 +182,8 @@ export const FAQS = [
     a: "Yes. The app includes three modes on your device: Owner (full access), Staff (billing, stock receiving, packing and Khata receipts without costs/deletes), and Delivery Boy (deliveries only). Switching back to Owner requires your PIN.",
   },
   {
-    q: "Is the service free to start?",
-    a: "Yes. The Free Launch Plan lets you create your store and use the core billing, inventory, expiry, Khata, online storefront and delivery features with no software subscription during launch. Standard mobile data charges from your telecom provider apply.",
+    q: "How much does KiranaStock cost?",
+    a: "KiranaStock offers one complete Single Store plan: ₹999/month (monthly), ₹2,397/3 months (₹799/month effective, save ₹600), or ₹7,193/year (approx. ₹599/month effective, save ₹4,795). Prices are exclusive of GST where applicable, and your first subscription payment is covered by a 30-day money-back guarantee.",
   },
   {
     q: "How is my store information protected?",

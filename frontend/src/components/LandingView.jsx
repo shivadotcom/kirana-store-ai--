@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import MarketingHeader from "./marketing/MarketingHeader";
 import MarketingFooter from "./marketing/MarketingFooter";
+import PricingSection from "./marketing/PricingSection";
 import LegalModal from "./LegalModal";
 import {
   RETAIL_TYPES,
@@ -85,7 +86,7 @@ export default function LandingView({ onStartFree, onSignIn }) {
                 </div>
 
                 <p className="text-xs text-slate-500">
-                  Free Launch Plan • Works on any Android phone • No central delivery fleet
+                  Single Store Plan from approx. ₹599/mo (annual) • 30-day money-back guarantee • Works on any Android phone
                 </p>
 
                 {/* Retail types strip */}
@@ -618,52 +619,20 @@ export default function LandingView({ onStartFree, onSignIn }) {
         </section>
 
         {/* ============================================================
-            SECTION 13: PRICING (Factual Free Launch Plan)
+            SECTION 13: PRICING (KiranaStock Single Store + 30-Day Guarantee)
            ============================================================ */}
-        <section id="pricing" className="scroll-mt-20 py-14 sm:py-20 bg-white border-b border-slate-200/80">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="rounded-2xl border-2 border-[#0E1A2B] bg-white p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-              <div className="md:col-span-7 space-y-3">
-                <span className="inline-block px-3 py-1 rounded-full bg-[#FFF1ED] text-[#C83718] text-xs font-bold">
-                  Free Launch Plan
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0E1A2B]">
-                  Start Free During Launch.
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Create your store and start managing counter billing, inventory, expiry tracking, customer Khata, your online storefront and local deliveries with no software subscription fee during our launch phase.
-                </p>
-                <p className="text-xs text-slate-500">
-                  No central delivery fleet fee. Any future paid plans or optional add-ons will be communicated clearly in advance.
-                </p>
-              </div>
-              <div className="md:col-span-5 space-y-3">
-                <ul className="space-y-2 text-xs sm:text-sm text-slate-700">
-                  {[
-                    "Mobile POS & Khata",
-                    "Inventory, batches & expiry",
-                    "Online storefront & QR code",
-                    "Unified Deliveries queue",
-                    "3-role device mode",
-                  ].map((f) => (
-                    <li key={f} className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-[#E84A27] shrink-0" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  onClick={onStartFree}
-                  className="mkt-btn-coral w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold min-h-[46px] cursor-pointer"
-                >
-                  <span>Create Your Free Store</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
+        <PricingSection
+          planId="single_store"
+          onSelectPlan={(selection) => {
+            try {
+              sessionStorage.setItem("kiranastock_selected_plan_v1", JSON.stringify(selection));
+            } catch {
+              // ignore storage errors
+            }
+            onStartFree?.(selection);
+          }}
+          onOpenRefundPolicy={() => setLegalDoc("refund")}
+        />
 
         {/* ============================================================
             SECTION 14: FAQs (AEO-Ready Accordion)

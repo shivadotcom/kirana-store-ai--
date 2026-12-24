@@ -81,7 +81,7 @@ export default function MarketingFooter({ onStartFree, onSignIn, onOpenLegal }) 
 
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} KiranaStock. Built for independent retailers across India.</p>
-          <p>Free Launch Plan • No central delivery fleet • Merchant-controlled stores</p>
+          <p>Single Store Plan • 30-day money-back guarantee • Merchant-controlled stores</p>
         </div>
       </div>
     </footer>

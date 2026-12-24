@@ -137,22 +137,28 @@ export default function LegalModal({ isOpen, initialTab = "privacy", onClose }) 
               <div className="text-[11px] font-semibold text-slate-400">
                 Consumer Protection (E-Commerce) Rules, 2020
               </div>
-              <h3 className="text-base font-bold text-slate-900">1. Free Launch Plan (₹0/month)</h3>
+              <h3 className="text-base font-bold text-slate-900">1. KiranaStock Single Store Plan</h3>
               <p>
-                KiranaStock AI&apos;s Starter Plan is currently <strong>100% free (₹0)</strong> with
-                no credit card or UPI mandate required. You can cancel or delete your store data
-                at any time with zero charges.
-              </p>
-
-              <h3 className="text-base font-bold text-slate-900">2. Future Paid Subscriptions &amp; Refunds</h3>
-              <p>
-                If you upgrade to any future paid plan (billed in Indian Rupees ₹ with applicable
-                GST invoice):
+                KiranaStock is offered as one Single Store plan in Indian Rupees (₹), exclusive of
+                GST where applicable:
               </p>
               <ul className="list-disc pl-5 space-y-1">
-                <li><strong>Cancellation:</strong> You can cancel auto-renewal anytime before the next billing cycle; access continues until the end of the paid period.</li>
-                <li><strong>7-Day Refund Guarantee:</strong> First-time paid subscribers may request a full refund within 7 calendar days of purchase if unsatisfied.</li>
-                <li><strong>Processing Time:</strong> Approved refunds are credited back to the original UPI, Card, or NetBanking method within 5–7 business days.</li>
+                <li><strong>Monthly:</strong> ₹999 per month</li>
+                <li><strong>Quarterly:</strong> ₹2,397 per 3 months (₹799/month effective)</li>
+                <li><strong>Annual:</strong> ₹7,193 per year (approx. ₹599/month effective)</li>
+              </ul>
+
+              <h3 className="text-base font-bold text-slate-900">2. 30-Day Money-Back Guarantee</h3>
+              <p>
+                First-time paid subscribers may request a refund within{" "}
+                <strong>30 calendar days of their first subscription payment</strong> if
+                KiranaStock does not meet their expectations.
+              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li><strong>Eligibility:</strong> Applies to the first subscription payment on monthly, quarterly and annual billing cycles.</li>
+                <li><strong>Renewal &amp; Cancellation:</strong> You can cancel before the next billing cycle to avoid future charges. Subsequent renewal payments are not covered under the first-time 30-day guarantee.</li>
+                <li><strong>How to Request:</strong> Email <strong>support@kiranastock.in</strong> from your registered account email with your store name and payment reference.</li>
+                <li><strong>Processing Time:</strong> Approved refunds are processed back to the original payment method. Standard bank or payment gateway settlement timelines apply.</li>
               </ul>
             </>
           )}
